@@ -293,10 +293,6 @@ html[data-theme="night"] .thdot[data-th="night"] { background: #8FA3C4; }
 }
 .seg button[aria-pressed="true"] svg.nav-ic { opacity: 1; }
 
-.prog { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.track { flex: 1; height: 8px; background: var(--unlit); border-radius: 999px; overflow: hidden; }
-.fill { height: 100%; background: linear-gradient(90deg, var(--ai), color-mix(in srgb, var(--ai) 78%, #38BDF8)); border-radius: 999px; transition: width 0.3s ease; }
-
 /* 电脑宽屏：左侧固定导航侧栏 ＋ 右侧宽画布（不复制 DOM，直接对 header.top 与 main 布局） */
 @media (min-width: 960px) {
   #app.has-shell {
@@ -355,15 +351,6 @@ html[data-theme="night"] .thdot[data-th="night"] { background: #8FA3C4; }
     background: var(--ai-soft);
     color: var(--ai);
     box-shadow: none;
-  }
-  #app.has-shell > header.top .prog {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-    background: var(--subtle);
-    padding: 10px 12px;
-    border-radius: 12px;
-    font-size: 12px;
   }
   #app.has-shell > header.top .scope-wrap {
     padding-top: 10px;
@@ -1267,20 +1254,6 @@ table.hist .link { white-space: nowrap; }
 .card.err-compact .ex, .card.err-compact .exa, .card.err-compact .rel, .card.err-compact .tip, .card.err-compact .trap, .card.err-compact .xex { display: none; }
 .card.err-compact .head { border-bottom: 0; padding-bottom: 0; }
 
-details.task {
-  background: linear-gradient(135deg, var(--surface), var(--ai-soft));
-  border: 1px solid var(--ai-border);
-  border-radius: 18px;
-  padding: 0 16px;
-  margin-bottom: 4px;
-  box-shadow: var(--sh-sm);
-}
-details.task > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; cursor: pointer; padding: 12px 0; list-style: none; min-height: 48px; }
-details.task > summary::-webkit-details-marker { display: none; }
-details.task > summary::after { content: "任务明细 ▾"; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--ai); background: var(--surface); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--ai-border); }
-details.task[open] > summary::after { content: "收起 ▴"; }
-details.task > summary b { font-weight: 700; color: var(--ink); }
-details.task > summary span { font-size: 13px; color: var(--muted); }
 .tk { display: flex; flex-direction: column; padding-bottom: 12px; }
 .tkr { display: grid; grid-template-columns: 6.4em minmax(0, 1fr); column-gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .tka { color: var(--muted); font-size: 13px; }
@@ -1417,9 +1390,6 @@ textarea.impt { width: 100%; font-family: var(--jp); font-size: 13px; white-spac
 
 /* ── 11-27 界面调整：学生端手机底部菜单栏、学习卡一屏看得见；管理端折叠块 ── */
 :root { --bnav-h: 58px; }   /* 底部菜单栏的高度（不含 iPhone 底部安全区） */
-.revb .revh { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
-.revb .revh h2 { font-size: 16px; font-weight: 700; margin: 0; }
-.revb .revh .btn { flex: none; }
 
 @media (max-width: 959px) {
   /* 页面上下留位：内容最后一行、页脚不被底栏挡住；跳转、滚动到某一块时不停在底栏后面 */
@@ -1446,8 +1416,6 @@ textarea.impt { width: 100%; font-family: var(--jp); font-size: 13px; white-spac
   #app[data-role="stu"] > header.top .brand span { grid-area: sb; font-size: 12px; }
   #app[data-role="stu"] > header.top .hdr-right > .chip { grid-area: ck; padding: 2px 7px; font-size: 11.5px; }
   #app[data-role="stu"] > header.top .th-picker { grid-area: th; }
-  #app[data-role="stu"] > header.top .prog { font-size: 12px; gap: 8px; }
-  #app[data-role="stu"] > header.top .track { height: 6px; }
   #app[data-role="stu"] > main { padding-block: 12px 20px; gap: 12px; }
 
   /* 五个页签：固定在屏幕最下面（图标＋文字），给 iPhone 底部的横条留出安全区 */
@@ -1527,15 +1495,6 @@ textarea.impt { width: 100%; font-family: var(--jp); font-size: 13px; white-spac
   .th-picker { gap: 14px; padding: 4px 9px; }
   .thdot { position: relative; width: 18px; height: 18px; }
   .thdot::after { content: ""; position: absolute; inset: -9px; border-radius: 12px; }   /* 圆点 18（边框 2）＋四周各 9 ＝ 32 */
-  /* 本周任务：第一行「本周任务」和「明细」，第二行一句话 */
-  #app[data-role="stu"] details.task { padding: 0 14px; }
-  #app[data-role="stu"] details.task > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding: 9px 0; min-height: 44px; }
-  #app[data-role="stu"] details.task > summary b { grid-column: 1; grid-row: 1; }
-  #app[data-role="stu"] details.task > summary span { grid-column: 1 / -1; grid-row: 2; }
-  #app[data-role="stu"] details.task > summary::after { grid-column: 2; grid-row: 1; margin-left: 0; content: "明细 ▾"; }
-  #app[data-role="stu"] details.task[open] > summary::after { content: "收起 ▴"; }
-  #app[data-role="stu"] .revb { padding: 12px 14px; gap: 6px; }
-  #app[data-role="stu"] .revb .revh .btn { padding: 9px 14px; font-size: 14px; }
 }
 @media (max-width: 350px) {
   #app[data-role="stu"] > header.top .nav-main button { font-size: 10.5px; }
@@ -1629,8 +1588,6 @@ html[data-theme="paper"] .gbtn { background: #FCE7BF; color: #8F4207; }
 .seg button { color: var(--ink); border-radius: 8px; font-weight: 600; font-size: 13px; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 html[data-theme="night"] .seg button[aria-pressed="true"] { background: #3A4458; }
-.track { background: var(--fill); height: 6px; }
-.fill { background: var(--ai); }
 .form input, .form select, .form textarea, .wq, .wdq input, .stu-bar input[type="search"], .dcus input { border-color: var(--line); border-radius: 12px; }
 .list > .it { border-top-color: var(--line); }
 .list > .it.clickable:hover { background: var(--fill2); }
@@ -1665,7 +1622,6 @@ header.top .chip.streak { display: inline-flex; align-items: center; gap: 3px; b
 header.top .chip.streak:not(.ok) { background: var(--fill); color: var(--muted); }
 header.top .chip.streak svg.fl { width: 14px; height: 14px; color: var(--orange); flex: none; }
 header.top .chip.streak:not(.ok) svg.fl { color: var(--ink3); }
-header.top .prog { color: var(--muted); }
 
 /* ── 单词卡正面：点格纸、等级贴纸、标签；提示文字垫一块底色，不和点格纸混在一起 ── */
 .front { background-color: var(--surface); background-image: radial-gradient(circle, var(--dot) 1.2px, transparent 1.5px); background-size: 20px 20px; background-position: 8px 8px; border: 0; border-radius: 28px; box-shadow: var(--sh-card); }
@@ -1821,9 +1777,7 @@ div.fl1 { cursor: default; margin-bottom: 0; }
 .esf .lab small { font-weight: 400; }
 .errtop { padding: 0 4px; }
 
-/* ── 本周任务（学习页顶上那一块，出现条件和开合照旧） ── */
-details.task { background: var(--surface); border: 0; border-radius: 20px; box-shadow: var(--sh-sm); }
-details.task > summary::after { background: var(--ai-soft); color: var(--ai-d); border: 0; }
+/* ── 任务明细弹层里的每一行（第二批把学习页顶上的「本周任务」换成了今天页和任务明细弹层；收尾删掉了 details.task 的旧样式） ── */
 .tkr { border-top: 0.5px solid var(--line); }
 
 /* ── 手机（< 960）：顶上一行、底栏（图标＋文字，选中用主色，错词本红色角标，不透明） ── */
@@ -1871,7 +1825,6 @@ details.task > summary::after { background: var(--ai-soft); color: var(--ai-d); 
   #app.has-shell > header.top .nav-main button:hover:not([aria-pressed="true"]) { background: var(--fill2); color: var(--ink); }
   #app.has-shell > header.top .nav-main button[aria-pressed="true"] { background: var(--ai-soft); color: var(--ai-d); font-weight: 700; }
   #app.has-shell > header.top .nav-main .nb { margin-left: auto; min-width: 20px; height: 20px; border-radius: 10px; background: var(--red); color: #fff; font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; padding: 0 6px; line-height: 1; }
-  #app.has-shell > header.top .prog { background: var(--surface); }
 }
 
 /* ══ 11-28 界面改版「方案甲」第二批：今天页＋专心模式 ══

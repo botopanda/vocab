@@ -284,7 +284,7 @@ const Adm = (() => {
   // ── 右栏 ──
   // 第 6 版（复查第 5 轮必须改 1）：同一个人重读成功、右栏重画时，把老师改过还没提交的输入（和画出来时的值不一样的）放回去；
   //   按 data-op 认是不是同一项操作（换了周、换了卷就不放回），没改过的照常显示服务器上的值
-  const editedIn = () => [...document.querySelectorAll('#stuPane input[id]')].filter(e => e.type !== 'checkbox' && e.type !== 'radio' && e.value !== e.defaultValue).map(e => [e.id, e.dataset.op || '', e.value]);
+  const editedIn = () => [...document.querySelectorAll('#stuPane input[id]')].filter(e => e.id !== 'todoN' && e.type !== 'checkbox' && e.type !== 'radio' && e.value !== e.defaultValue).map(e => [e.id, e.dataset.op || '', e.value]);   // 待办数字框另由 PANE.todoN 管（收尾）
   function putEdited(list) {
     list.forEach(([id, op, v]) => { const e = $(id); if (!e || !e.closest('#stuPane') || e.disabled || (e.dataset.op || '') !== op) return; e.value = v; if (id === 'todoN') todoNChanged(e); });
   }
@@ -372,7 +372,7 @@ const Adm = (() => {
       const pc = num(lt.total) ? Math.round(num(lt.score) * 100 / num(lt.total)) : 0, id = esc(lt.id);
       const bind = ' data-tid="' + id + '" data-sc="' + num(lt.score) + '" data-tt="' + num(lt.total) + '" data-tname="' + esc(lt.name || '') + '"';
       const base = pl ? (pl.old_cut != null ? num(pl.old_cut) : num(pl.old_weekly)) : null;   // old_cut 是 0 也算有值
-      const nv = R.todoN != null ? R.todoN : base != null ? String(Math.floor(base / 2)) : '';
+      const def = base != null ? String(Math.floor(base / 2)) : '', nv = R.todoN != null ? R.todoN : def;   // 收尾：def＝服务器数据算出的默认值（老师改回它＝没改）
       const nOk = !!pl && /^\d+$/.test(String(nv).trim()) && +nv <= 500;
       const info = pl ? '<span>下个新学周：' + esc(wkTxt(pl.target)) + (num(pl.target.skip) ? '（前面 ' + num(pl.target.skip) + ' 周是回顾周，跳过）' : '') + '</span><span>不改的话：' + esc(firstTxt(pl)) +
           (pl.old_cut != null ? '（之前单独设的「下周新词数」）' : fd.own_weekly ? '（这个学生自己的每周新词数）' : '') + '</span>'
@@ -383,7 +383,7 @@ const Adm = (() => {
         '<div class="acts"><button type="button" class="btn tint sm" data-todo="pass" data-open data-w' + bind + ' data-fk="todo:pass:' + id + '">放行' + esc(lt.name || '这一场') + '</button>' +
         '<button type="button" class="btn tint sm" data-todo="keep" data-open data-w' + bind + ' data-fk="todo:keep:' + id + '">维持原量…</button>' +
         '<span class="tadj"><span>或 调整' + (pl ? '第 ' + num(pl.target.no) + ' 周起' : '下个新学周起') + '的数量</span><span class="stepper"><button type="button" data-todo="dec" aria-label="新词数减 1"' + (pl ? '' : ' disabled') + '>−</button>' +
-        '<input id="todoN" type="number" inputmode="numeric" min="0" max="500" step="1" data-op="adjust:' + id + '" value="' + esc(nv) + '" aria-label="新词数（0～500）"' + (pl ? '' : ' disabled') + '>' +
+        '<input id="todoN" type="number" inputmode="numeric" min="0" max="500" step="1" data-op="adjust:' + id + '" data-def="' + esc(def) + '" value="' + esc(nv) + '" aria-label="新词数（0～500）"' + (pl ? '' : ' disabled') + '>' +
         '<button type="button" data-todo="inc" aria-label="新词数加 1"' + (pl ? '' : ' disabled') + '>+</button></span></span>' +
         '<button type="button" class="btn main sm" data-todo="adjust" data-open data-w' + (nOk ? '' : ' disabled data-wd') + bind + ' data-fk="todo:adjust:' + id + '">预览并调整…</button></div>' +
         // 复查第 1 轮小问题 9：「其他：」那一行按实际显示的按钮数写说明，一个都没有就整行不出
@@ -408,7 +408,8 @@ const Adm = (() => {
     applyStale();
   }
   function todoNChanged(inp) {
-    if (PANE) { PANE.todoN = inp.value; PANE.todoNop = inp.dataset.op || ''; }
+    // 收尾（复查第 6 轮建议 1）：改回服务器数据算出的默认值＝清掉这场卷的编辑记录，重读以后跟着服务器的新默认值走；真的改了才记下（重读后放回）
+    if (PANE) { if (inp.dataset.def != null && inp.dataset.def !== '' && inp.value.trim() === inp.dataset.def) { PANE.todoN = null; PANE.todoNop = null; } else { PANE.todoN = inp.value; PANE.todoNop = inp.dataset.op || ''; } }
     const raw = inp.value.trim(), v = Number(raw), good = raw !== '' && Number.isInteger(v) && v >= 0 && v <= 500;
     const b = document.querySelector('#stuTodo [data-todo="adjust"]'); if (b) { b.toggleAttribute('data-wd', !good); b.disabled = !good || wOff(); }
   }
@@ -2179,9 +2180,15 @@ const Adm = (() => {
       //   第一个列表里还没有的就是。「副本0」「副本1」「副本01」、前缀相近的名字、来源本来就是截短过的长名字（算不准）都不认，请老师核对
       const chars = s => Array.from(String(s || ''));
       const expNm = (() => { let r = String(srcNm).replace(/ 副本[0-9]*$/, ''); if (!r.trim()) r = String(srcNm); const names0 = new Set(D.plans.map(p => p.name));
-        for (let i = 1; i < 100000; i++) { const suf = ' 副本' + (i > 1 ? i : ''), cand = chars(r).slice(0, 20 - chars(suf).length).join('').replace(/ +$/, '') + suf; if (!names0.has(cand)) return cand; }
+        for (let i = 1; i <= 100000; i++) {   /* 收尾：和数据库一样，第 100000 号空着也能用 */ const suf = ' 副本' + (i > 1 ? i : ''), cand = chars(r).slice(0, 20 - chars(suf).length).join('').replace(/ +$/, '') + suf; if (!names0.has(cand)) return cand; }
         return null; })();
       const cpLike = nm => !!expNm && nm === expNm;
+      // 收尾（复查第 6 轮小问题 2）：来源名本身带「 副本N」、又到了 20 个字（数据库截短过命名根，网页读不到完整原名）＝算不准数据库这次取的名字。
+      //   这时只多出一个、后缀合乎规则（「 副本」或「 副本2」～「 副本100000」，没有前导零）、前半截和来源名看得见的那一截对得上（谁是谁的开头）的候选：
+      //   不自动选中，只说「多出一个方案，请核对」；对不上的（前缀不同、副本0/1/01 等）照旧说「名字不像」
+      const sufOk = nm => { const m = / 副本(\d*)$/.exec(nm || ''); return !!m && (m[1] === '' || (/^[1-9]\d*$/.test(m[1]) && +m[1] >= 2 && +m[1] <= 100000)) ? m : null; };
+      const cut0 = !!sufOk(srcNm) && chars(srcNm).length >= 19;   // 截短过的副本名去掉末尾空格后是 19～20 个字
+      const maybeCp = nm => { const m = sufOk(nm); if (!cut0 || !m || chars(nm).length > 20) return false; const a = nm.slice(0, m.index), b = String(srcNm).replace(/ 副本[0-9]*$/, ''); return !!a && (a.startsWith(b) || b.startsWith(a)); };
       let nk = null;
       await lockRun({ trig: t.closest('#copyTpl'), verb: '复制', det: false, failWhat: '方案列表',
         write: () => rpc('adm_plan_copy', { src, nm: null }, { str: true, timeout: ADM_TIMEOUT }),
@@ -2189,7 +2196,7 @@ const Adm = (() => {
         okFail: () => '新方案已经复制好了（从「' + srcNm + '」复制的；名字由数据库取，读到方案列表才知道），但方案列表没读到。',
         onList: L => {
           // 回包没收到：比较重读前后的方案 key。只多一个、名字也像这次复制的（来源名＋「 副本」「 副本N」）才认；多了几个、或名字不像，不自动选中，请老师核对
-          if (!nk && L.st === 'unk') { const nw = D.plans.filter(p => !keys0.has(p.key)); L.nNew = nw.length; if (nw.length === 1) { if (cpLike(nw[0].name)) nk = nw[0].key; else L.odd = nw[0].name; } }
+          if (!nk && L.st === 'unk') { const nw = D.plans.filter(p => !keys0.has(p.key)); L.nNew = nw.length; if (nw.length === 1) { if (cpLike(nw[0].name)) nk = nw[0].key; else if (maybeCp(nw[0].name)) L.chk = nw[0].name; else L.odd = nw[0].name; } }
           copied = null;
           // 老师还在复制时那个方案、没有没保存的改动：切到新方案；不然留在当前这一层（规则 A：草稿照常合并，新方案照样补进上面一排）
           const here = tab === 'cfg' && layerId() === copyAt && !dirtyCount() && !typing;
@@ -2200,6 +2207,7 @@ const Adm = (() => {
         okMsg: () => { const nm = TPL()[nk]; return nm ? '已复制成「' + nm + '」，可以点「改名」' : '已复制'; },
         unkRead: L => nk ? '已复制成「' + (TPL()[nk] || '') + '」（读回来看到的）'
           : L.nNew > 1 ? '不确定刚才复制成了哪一个：方案列表里多出了 ' + L.nNew + ' 个新方案，请看一眼上面一排，不要重复复制'
+          : L.chk ? '多出一个方案，请核对：「' + L.chk + '」（「' + srcNm + '」的名字截短过，网页核对不了是不是刚才复制的；不要重复复制）'
           : L.odd ? '不确定有没有复制：方案列表里多出了「' + L.odd + '」，名字不像是从「' + srcNm + '」复制的，请看一眼再用'
           : '不确定有没有复制：方案列表里没有多出新方案' });
       copying = false; return;
