@@ -397,18 +397,19 @@ function modal(html, opt = {}) {
   };
   m.close = close;
   m.addEventListener('click', e => { if ((e.target === m && !opt.sticky) || e.target.closest('[data-close]')) close(); });
-  m.addEventListener('keydown', e => { if (e.key === 'Escape' && !opt.sticky) { e.stopPropagation(); close(); } });
+  m.addEventListener('keydown', e => { if (e.key === 'Escape' && (!opt.sticky || opt.escOk)) { e.stopPropagation(); close(); } });   // 11-28 第三批：opt.escOk＝sticky 的窗也能按 Esc 关（仍然不能点外面关）；不传时照旧
   document.body.appendChild(m); modalInert();
   setTimeout(() => { const f = box.querySelector('[data-focus]') || box.querySelector('input,select,textarea,button'); if (f && m.isConnected) try { f.focus({ preventScroll: true }); } catch (e) {} }, 30);
   return m;
 }
 // 确认框：buttons = [[值, 文字, 是否主按钮]]，点了哪个就返回哪个值；关掉返回 null
-function ask(title, body, buttons) {
+// opt.escOk（11-28 第三批，老师端的放行、同意、调量冲突用）：按 Esc 也能关（返回 null）；不传时照旧只能点按钮
+function ask(title, body, buttons, opt) {
   return new Promise(res => {
     let done = false;
     const m = modal('<h2>' + title + '</h2>' + (body ? '<div class="muted">' + body + '</div>' : '') + '<div class="dlgb">' +
       buttons.map(([v, t, main], i) => '<button type="button" class="btn' + (main ? ' main' : '') + '" data-v="' + esc(v) + '"' + (main ? ' data-focus' : '') + '>' + t + '</button>').join('') + '</div>',
-      { sticky: true, onClose: () => { if (!done) { done = true; res(null); } } });
+      { sticky: true, escOk: !!(opt && opt.escOk), onClose: () => { if (!done) { done = true; res(null); } } });
     m.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { done = true; res(b.dataset.v); m.close(); } });
   });
 }

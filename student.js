@@ -277,7 +277,9 @@ const Stu = (() => {
     else if (tab === 'listen' || tab === 'flash') body = lqHTML();
     else body = mapHTML();
     const fk = focusKind();
-    if (fk === 'card') qSeen = true;   // 这一队列进卡片看过了（今天页之后写「接着…」）
+    // 这一队列进卡片看过了（今天页之后写「接着…」）。11-28 第三批（第二批复查第 2 轮建议 1）：每日复习只在确实显示一张词卡时才算——
+    //   后台重读先到、本机停在正面时队列重排成空，画的是空队列的完成卡，不能把 qSeen 置真（不然点 × 回今天页会多出「这一轮的小结」）；本机评完最后一张时沿用已有标记
+    if (fk === 'card' && (mode !== 'rev' || queue.length > 0)) qSeen = true;
     document.documentElement.classList.toggle('focus-on', !!fk);   // 专心模式：顶上一行和底栏收起（样式表），main 最上面是 × 和进度
     $('app').innerHTML = header() + '<main class="wrap"' + uiAttrs(fk) + '>' + (fk ? fbarHTML(fk) : '') + (stale ? '<div class="warnbox">' + esc(stale) + ' <button class="gbtn" data-act="reload">重新读取</button></div>' : '') + body + '</main>';
     if (tab === 'test' && T && instant) needRes();
