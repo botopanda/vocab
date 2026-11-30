@@ -1,7 +1,61 @@
 // 单词学习系统 · 公用部分：连数据库、小工具、打开时判断是学生还是管理
 const SB_URL = 'https://mycqrrkkltfmyfkbsupp.supabase.co';
 const SB_KEY = 'sb_publishable_Dhy_8XpoAWMkXwt5aOuwlQ_CfezzLjs';   // 公开用的大门钥匙，本来就放在网页里；数据靠钥匙链接＋门卫函数保护
-const KEY = new URLSearchParams(location.search).get('k') || '';
+// 第 41 步：钥匙整理（和数据库 app.norm_key 同一套）：先 NFKC（全角字母数字、半角片假名、全角空格变成标准写法）→ 去首尾空白 → 只把 ASCII 的 A-Z 变小写
+const normKey = s => { let t = String(s == null ? '' : s); try { t = t.normalize('NFKC'); } catch (e) {} return t.replace(/^\s+|\s+$/g, '').replace(/[A-Z]/g, c => c.toLowerCase()); };
+// ── 从链接里取钥匙（第 2 版：直接打开〔地址栏〕和首页进入框里粘贴的链接用同一套，结果一样） ──
+// keyOfUrl(本站网址) → {k: 钥匙（原样，还没整理）} / {none: true}（本站首页，没带钥匙）/ {bad: 原因}（不是有效的学习链接）：
+//   第 3 版：先看路径能不能当学习入口——根路径（/、/index.html）或者只有一段（/专属文字、/专属文字/）；多段（含缺的文件地址）、解码不了、
+//   带「.」「/」「\」的＝链接不对（带了 ?k= 也不对：直接打开时 404.html 也不转）。路径对了再认：非空的 ?k= 优先（旧链接、管理链接）；
+//   根路径只认中转用的第一个 go（原样取、只解码一次；和 index.html 里的中转一样）；一段的路径就用这一段（忽略附带的 go）
+const SITE_HOST = 'vocab.standardpics.jp';
+const LINK_BAD = '这个链接不对（可能没复制完整）：请检查一下，或者直接输入专属文字';
+const segOk = s => !!s && !/[\/\\.]/.test(s);
+function rawGo(search) { for (const p of String(search || '').replace(/^\?/, '').split('&')) if (/^go(=|$)/.test(p)) return p.slice(3); return null; }
+function keyOfUrl(u) {
+  const p = u.pathname, root = p === '/' || p === '/index.html';
+  let seg = '';
+  if (!root) {
+    const m = /^\/([^\/]+)\/?$/.exec(p); if (!m) return { bad: LINK_BAD };
+    try { seg = decodeURIComponent(m[1]); } catch (e) { return { bad: LINK_BAD }; }
+    if (!segOk(seg)) return { bad: LINK_BAD };
+  }
+  const k = u.searchParams.get('k'); if (k) return { k };
+  if (!root) return { k: seg };
+  const g = rawGo(u.search); if (g === null) return { none: true };
+  let s; try { s = decodeURIComponent(g); } catch (e) { return { bad: LINK_BAD }; }
+  return segOk(s) ? { k: s } : { bad: LINK_BAD };
+}
+// 首页进入框（第 6 版：简化——砍掉「智能粘贴」，不再从带说明的整段里找链接、认「专属文字：」「学习链接：」标签、几个候选去重）。
+// 只认两种：一个专属文字，或者一条完整链接。所有提示都不发请求、不记试错：
+//   · 先去首尾空白（含全角空格）；超过 ENTRY_MAX 个字＝「内容太长」（不截断）
+//   · 看起来是链接（以 http://、https://、// 开头，或者以本站域名开头，不分大小写）：整段（不能含空白）按网址解析，
+//     主机名必须正好是本站（本机测试用的地址照旧放行）；路径和 ?k= 用和直接打开完全一样的规则（keyOfUrl）。
+//     主机名不对＝「这不是本站的学习链接」；解析不出合法的专属文字（整理后是空的、有专属文字不能用的字）＝「链接不完整」
+//   · 否则：含空白，或者含专属文字不能用的字（： : / ? # ＃ 这类链接、说明里的符号，标点等）＝「请只输入专属文字，或者粘贴一条完整链接」；
+//     都没有：整段就是专属文字（64 位的旧钥匙也走这里）
+const ENTRY_MAX = 1000, ENTRY_LONG = '内容太长，只粘专属文字或链接';
+const ENTRY_NOTSITE = '这不是本站的学习链接（本站是 ' + SITE_HOST + '）', ENTRY_CUT = '链接不完整，请重新复制整条链接';
+const ENTRY_ONLY = '请只输入专属文字，或者粘贴一条完整链接（不要带别的说明文字）';
+function parseEntry(t) {
+  t = String(t == null ? '' : t).replace(/^[\s　]+|[\s　]+$/g, '');
+  if (!t) return { none: true };
+  if (t.length > ENTRY_MAX) return { bad: ENTRY_LONG };
+  const low = t.toLowerCase(), here = location.host.toLowerCase();
+  if (/^(?:https?:)?\/\//i.test(t) || low.startsWith(SITE_HOST) || low.startsWith(here)) {
+    if (/[\s　]/.test(t)) return { bad: ENTRY_ONLY };
+    if ((t.match(/\/\//g) || []).length > 1 || low.split(SITE_HOST).length > 2) return { bad: ENTRY_ONLY };   // 两条链接连在一起（中间没空白）：不拿第一条去查（Codex 第 6 轮建议 1）
+    let u; try { u = new URL(/^https?:/i.test(t) ? t : /^\/\//.test(t) ? 'https:' + t : 'https://' + t); } catch (e) { return { bad: ENTRY_CUT }; }
+    if (u.host !== SITE_HOST && u.host !== here) return { bad: ENTRY_NOTSITE };
+    const r = keyOfUrl(u), n = r.k ? normKey(r.k) : '';
+    return n && KEY_OKCH.test(n) ? { k: r.k } : { bad: ENTRY_CUT };
+  }
+  if (/[\s　]/.test(t) || !KEY_OKCH.test(normKey(t))) return { bad: ENTRY_ONLY };
+  return { k: t };
+}
+const KEY_P = (() => { try { return keyOfUrl(new URL(location.href)); } catch (e) { return { none: true }; } })();
+const KEY_RAW = KEY_P.k || '';
+const KEY = normKey(KEY_RAW);   // 本地缓存的摘要（学生页的 PMK 等）都按整理后的算：/Sakura2026 和 /sakura2026 是同一个人
 const LV = ['N5', 'N4', 'N3', 'N2', 'N1'];
 const CV = 20;   // 网页版本：打开、开考、出练习时告诉数据库，太旧的网页会被提示刷新。第 38 步起是 20（能播「听音选意思」的题）；学生页打开（stu_load）仍然 18 以上都收，
                  // 旧学生页不用强制刷新——只有卷子里有听音题时旧页开考才提示刷新，组后小练也只给 20 以上的页面出听音题。
@@ -10,6 +64,7 @@ const CV = 20;   // 网页版本：打开、开考、出练习时告诉数据库
 
 // 调数据库门卫函数。opt.obj：必须返回一个对象；opt.str：必须返回文字（空的、格式不对都当失败，不拿旧数据凑合）
 // opt.timeout：等这么多毫秒还没收到回复就不等了（当作网络断了：服务器可能做了，也可能没做）
+// opt.nok（第 41 步）：不自动带上钥匙 k（首页的公开入口 stu_reg 没有 k 这个参数，带了数据库接口会找不到函数）
 async function rpc(fn, args = {}, opt = {}) {
   let r, text = '';
   const ac = opt.timeout && typeof AbortController === 'function' ? new AbortController() : null;
@@ -21,7 +76,7 @@ async function rpc(fn, args = {}, opt = {}) {
       r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {
         method: 'POST',
         headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ k: KEY, ...args }),
+        body: JSON.stringify(opt.nok ? args : { k: KEY, ...args }),
         signal: ac ? ac.signal : undefined,
       });
     } catch (e) { if (late) throw slow(); const er = new Error('网络不太稳定，没连上，请稍后再试'); er.net = true; throw er; }
@@ -31,7 +86,7 @@ async function rpc(fn, args = {}, opt = {}) {
   if (!r.ok) {
     let m = (j && j.message) || '网络出错了，请稍后再试';
     if (/^[\x00-\x7F]+$/.test(m)) m = '操作没成功，请刷新页面后再试（' + m + '）';
-    const er = new Error(m); er.status = r.status; throw er;   // status：4xx＝服务器明确拒绝（没做）；5xx、网络断了＝不确定做没做
+    const er = new Error(m); er.status = r.status; er.code = (j && typeof j.code === 'string') ? j.code : ''; throw er;   // status：4xx＝服务器明确拒绝（没做）；5xx、网络断了＝不确定做没做。code：数据库接口的错误代码（第 41 步：PGRST202＝没有这个函数）
   }
   if (opt.obj && (!j || typeof j !== 'object' || Array.isArray(j))) throw new Error('没有读到内容，请刷新页面再试');
   if (opt.str && (typeof j !== 'string' || !j)) throw new Error('没有读到内容，请刷新页面再试');
@@ -140,9 +195,9 @@ document.addEventListener('toggle', e => {
 // 打开某个元素外面的折叠块（「去改」这类跳转用：只这一次打开，不改记下的开合）
 function foldReveal(el) { for (let d = el && el.closest('details[data-fold]'); d; d = d.parentElement && d.parentElement.closest('details[data-fold]')) if (!d.open) { d._fuser = 0; d.open = true; } }
 
-// 读音：audio/ja/<编号>.mp3、_1、_2
+// 读音：/audio/ja/<编号>.mp3、_1、_2（第 41 步起从站点根读：地址是 /专属文字 时也读得到）
 const SPK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
-const aud = (id, part) => 'audio/ja/' + encodeURIComponent(id) + (part ? '_' + part : '') + '.mp3';
+const aud = (id, part) => '/audio/ja/' + encodeURIComponent(id) + (part ? '_' + part : '') + '.mp3';
 const sayBtn = (src, label) => '<button class="say" type="button" data-audio="' + esc(src) + '" aria-label="' + esc(label) + '">' + SPK + '</button>';
 // 第 38 步：慢速（0.75 倍，用浏览器的播放速度）、连播几句、重播
 const SLOW = 0.75;
@@ -257,7 +312,10 @@ function cardBack(c, opt = {}) {
 // EX.kinds：学生页读取时服务器给的「哪几类开着」（{on, know, news}；旧服务器没有就是 null＝两类都显示）；EX.hide：这次读取以后服务器说「关掉了」的类别；
 // EX.kg：类别 → 作废代数（这一类关掉时加一：所有卡片上这一类之前发出、晚回来的结果都不写）；EX.offMsg：类别 → 关掉时的提示
 const EX = { st: new Map(), seen: new Map(), busy: new Set(), rid: new Map(), seq: new Map(), kinds: null, hide: new Set(), kg: { know: 0, news: 0 }, offMsg: {} };
-const exKinds = () => ['know', 'news'].filter(k => (!EX.kinds || EX.kinds[k]) && !EX.hide.has(k));
+// 第 41 步：EX.kinds.stuOn＝false（全站开着、老师还没给这个学生开）：不画按钮、不发请求，只写一行灰字（exNeed）；全站两类都关着时照旧整块不画
+const exStuOff = () => !!EX.kinds && EX.kinds.stuOn === false;
+const exKinds = () => exStuOff() ? [] : ['know', 'news'].filter(k => (!EX.kinds || EX.kinds[k]) && !EX.hide.has(k));
+const exNeed = () => exStuOff() && ['know', 'news'].some(k => EX.kinds[k] && !EX.hide.has(k));
 // 开关状态变了（学生页读取、同一天的局部重读、服务器说关掉了）：对所有卡片同步——关掉的那一类作废迟到的结果、不再显示旧句和「换一句」；开着的那一类照常
 function exSync(before) {
   const now = exKinds();
@@ -297,6 +355,7 @@ function exSent(x, wid) {
     (x.test ? '' : '<button type="button" class="link" data-exrep="' + esc(x.id) + '">报错</button>') + '</span></div></div>';
 }
 function exInner(wid) {
+  if (exNeed()) return '<div class="xneed">拓展例句要老师开通（告诉老师你的名字就行，别把专属链接发到群里）</div>';   // 第 41 步：全站开着、这个学生没开：一行灰字，没有按钮
   const ks = exKinds(), s = EX.st.get(wid) || {}, busy = k => EX.busy.has(wid + '|' + k), v = s.view, on = !!v && ks.includes(v), cur = on ? (s[v] || {}) : {};
   const btn = (k, n) => '<button type="button" class="gbtn' + (v === k ? ' on' : '') + '" data-exk="' + k + '" data-wid="' + esc(wid) + '"' + (busy(k) ? ' disabled' : '') + '>' + n + '</button>';
   let h = '<div class="lab">拓展例句 <small>点了才生成，不算学习记录</small></div><div class="xbtns">' + ks.map(k => btn(k, k === 'know' ? '知识例句' : '时事例句')).join('') + '</div>';
@@ -307,7 +366,7 @@ function exInner(wid) {
   return h;
 }
 // 两类都关着（总开关关了、或两类都设成关闭）时不显示拓展例句这一块（这张卡正在看的那一类刚收到「关掉了」提示的除外）
-const exBlock = wid => { const s = EX.st.get(wid); return exKinds().length || (s && s.view && EX.offMsg[s.view]) ? '<div class="xex" id="ex-' + esc(wid) + '">' + exInner(wid) + '</div>' : ''; };
+const exBlock = wid => { const s = EX.st.get(wid); return exKinds().length || exNeed() || (s && s.view && EX.offMsg[s.view]) ? '<div class="xex" id="ex-' + esc(wid) + '">' + exInner(wid) + '</div>' : ''; };
 function exPaint(wid) { const el = document.getElementById('ex-' + wid); if (el) el.innerHTML = exInner(wid); }
 // 点「知识例句」「时事例句」（这一类还没有句子时）或「换一句」（again）：先给没看过的缓存，没有就生成；够数以后从「刚显示的那句」往下循环（A→B→A→B）。
 // 两类结果各存各的；迟到的结果只在它还是最后一次点的那一类时才切过去显示
@@ -414,10 +473,116 @@ function ask(title, body, buttons, opt) {
   });
 }
 async function copyText(t, input) {
-  try { await navigator.clipboard.writeText(t); toast('已复制'); }
-  catch (e) { if (input) { input.select(); toast('请长按选中后复制'); } }
+  try { await navigator.clipboard.writeText(t); toast('已复制'); return; } catch (e) {}
+  // 第 41 步（第 2 版）：剪贴板接口用不了（部分微信、旧浏览器）：放进一个看不见的输入框，用 execCommand('copy') 再试一次；还不行才请学生长按
+  let ok = false;
+  const back = document.activeElement;
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.setAttribute('readonly', ''); ta.setAttribute('aria-hidden', 'true'); ta.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+    document.body.appendChild(ta); ta.focus(); ta.select(); try { ta.setSelectionRange(0, t.length); } catch (e) {}
+    ok = document.execCommand('copy') === true; ta.remove();
+  } catch (e) { ok = false; }
+  if (back && back !== document.body && back.isConnected && back.focus) try { back.focus({ preventScroll: true }); } catch (e) {}
+  if (ok) { toast('已复制'); return; }
+  if (input) { input.select(); toast('请长按选中后复制'); } else toast('没能自动复制：请长按上面的文字复制');   // 第 41 步：没有输入框可选时也说一句
 }
-const siteBase = () => location.origin + location.pathname;
+// ── 第 41 步：学生的专属链接、新专属文字的规则（注册、学生改、老师改指定文字都用；数据库 app.key_bad 是同一套，两边一起改） ──
+// 学生链接统一是 站点根/编码后的钥匙（管理链接照旧是 ?k=）
+const stuLink = k => location.origin + '/' + encodeURIComponent(k);
+const keyPlain = k => /^[a-z0-9_-]+$/.test(k);   // 只有字母、数字、- _：链接不用编码，整条发微信不会断开
+// 第 6 版：「复制链接」（注册成功页、「我的」页、老师端专属链接窗）一律只复制这一条完整链接（含汉字、假名的照旧编码，微信里点得开）；
+//   不再复制两行文字。页面上照旧分两行大字显示「专属文字」和「完整链接」
+const keyCopyText = k => stuLink(k);
+const KEY_WEAK = ['password', 'passw0rd', 'password1', 'qwerty', 'qwertyuiop', 'asdfgh', 'zxcvbn', 'qazwsx', '1qaz2wsx', 'abc123', 'abcd1234', 'a123456',
+  'aa123456', '123123', '123321', '112233', '121212', '147258', '159357', '5201314', '1314520', 'iloveyou', 'woaini', 'woaini1314', 'qwe123', 'admin123', 'letmein', 'welcome'];
+const KEY_RSV = ['audio', 'cname', 'index', 'admin', 'student', 'students', 'teacher', 'teachers', 'sensei', 'register', 'signup', 'signin', 'signout',
+  'login', 'logout', 'settings', 'config', 'system', 'favicon', 'sitemap', 'manifest', 'functions', 'robots', 'static', 'assets', 'api', '404',
+  'account', 'dashboard', 'laoshi', 'xuesheng', 'zhuce', 'denglu', 'guanli'];
+const KEY_OKCH = /^[a-z0-9ぁ-ゖァ-ヺー々〆ヵヶ㐀-鿿_-]+$/;
+// 一条条规则（给输入时的提示）：[{ok, t}]；bad＝第一条不合规的原因（和数据库回的说法、先后一样），合规时是空字符串。nm：名字（注册时填的、学生自己的）
+function keyRules(raw, nm) {
+  const v = normKey(raw), ch = [...v], n = ch.length, m = normKey(nm).replace(/\s/g, '');
+  let up = n > 1, dn = n > 1;
+  for (let i = 1; i < n; i++) { const d = ch[i].codePointAt(0) - ch[i - 1].codePointAt(0); if (d !== 1) up = false; if (d !== -1) dn = false; }
+  const chars = n > 0 && KEY_OKCH.test(v), edge = n > 0 && !/^[-_]|[-_]$/.test(v), same = n > 0 && v.split(ch[0]).join('') === '';
+  const named = [...m].length >= 2 && v.includes(m);
+  const bad = n < 6 ? '专属文字至少要 6 个字' : n > 30 ? '专属文字最多 30 个字' : !chars ? '只能用字母、数字、平假名、片假名、汉字和 - _（不能有空格、标点）'
+    : !edge ? '「-」「_」不能放在开头或结尾' : same ? '不能全是同一个字' : up || dn ? '不能是 123456、abcdef 这样按顺序连着的'
+    : KEY_WEAK.includes(v) ? '这个太常见了，别人很容易猜到，请换一个' : KEY_RSV.includes(v) ? '这个文字网站自己要用，请换一个'
+    : named ? '不能包含自己的名字（认识你的人一猜就中）' : '';
+  const rules = [[n >= 6 && n <= 30, '6～30 个字（现在 ' + n + ' 个）'], [chars, '只用字母、数字、平假名、片假名、汉字和 - _'], [edge, '「-」「_」不放在开头或结尾'],
+    // 第 2 版：不到 6 个字时「不太好猜」那条不判（null＝不打勾也不打叉）：刚敲一两个字时「全是同一个字」「连着的」必然成立，不该标红
+    [n < 6 ? null : !same && !up && !dn && !KEY_WEAK.includes(v) && !KEY_RSV.includes(v), '不太好猜：不是同一个字、123456 这样连着的、常见密码'], [n > 0 && !named, '不包含自己的名字']];
+  return { v, bad, rules: rules.map(([ok, t]) => ({ ok, t })) };
+}
+// 规则提示（输入时实时画）＋链接预览：box＝放规则的 <ul>，pv＝放预览的元素。不查重（提交时才查）
+function keyHint(box, pv, raw, nm) {
+  const r = keyRules(raw, nm), empty = !r.v;
+  if (box) box.innerHTML = r.rules.map(x => '<li class="' + (empty || x.ok === null ? '' : x.ok ? 'ok' : 'no') + '">' + esc(x.t) + '</li>').join('');
+  if (pv) pv.innerHTML = empty ? '' : '链接会是：<b>' + esc(location.origin + '/' + r.v) + '</b>' + (r.bad ? '' : keyPlain(r.v) ? '' : '<small>（含汉字、假名：复制的是编码后的链接，发微信也点得开）</small>');
+  return r;
+}
+// 数据库还没升级到第 41 步（没有 stu_reg 这个入口）：只认数据库接口明确说「找不到这个函数」（PGRST202）；别的错误都留在原页提示重试
+// 第 3 版：只认错误代码，不再看消息里的文字（别的错误代码、消息碰巧含那句话也不算）
+const regMissing = e => !!e && e.code === 'PGRST202';
+// 第 2 版：注册、改文字的操作编号（随机 32 位；回复丢了用同一个编号再发，服务器原样回上次的结果）
+const opId = () => uuid4().replace(/-/g, '');
+// 带操作编号的写：没连上、没收到回复（不知道做没做）就等一下用同一个编号自动再发一次；还是不知道就回 unsure（页面给「再试一次」，照旧用这个编号）。
+// 服务器明确回了（4xx）就不再发
+// 第 4 版：网关回的 408（等太久）、425、429（太忙）、没有错误代码的 404（不是数据库接口说的「没有这个函数」）也算「还不确定」：
+//   照样用同一个编号再试，还是这样就回 unsure（保留待办、不清编号、不说「没改成」）
+const opUnsure = e => !!(e.net || e.timeout || !e.status || e.status >= 500 || [408, 425, 429].includes(e.status) || (e.status === 404 && !e.code));
+async function sendOp(fn, args, tries = 2) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    if (i) await new Promise(ok => setTimeout(ok, 1500));
+    try { return { r: await rpc(fn, args, { obj: true, nok: true, timeout: 20000 }) }; }
+    catch (e) { last = e; if (!opUnsure(e)) return { e }; }
+  }
+  return { e: last, unsure: true };
+}
+// 第 3 版：还没确认的注册（reg）、改文字（rk）＝{op 操作编号, 提交的内容, at}：第一次发请求之前就存进这个标签页的 sessionStorage，
+//   刷新以后（首页、失效旧链接打开的首页、学生页）用原来的编号、原来的内容再核对一次，拿到明确的结果才清掉。sessionStorage 用不了时只记在页面里（和第 2 版一样）
+// 第 4 版（第 3 轮复查后）：只在对的入口恢复，一笔一笔分开存：
+//   · 改文字（rk）按发起时的旧钥匙（整理后）分开存 {旧钥匙: 待办}：一个标签页里甲、乙各自的待办互不覆盖；核对出结果只清对应那一笔（编号也要对得上）
+//   · 注册（reg）记下发起时的入口 entry（地址栏的路径＋k 参数），按入口分开存 {入口: 待办}：只在同一个入口刷新时自动核对；别的入口不核对、也不删
+//   · 已经用某个专属文字进了学生页（不管怎么进去的）：以它为目标的注册、改文字待办都清掉（pendLanded）
+//   · 超过 2 天的当作过期清掉（数据库也只留 2 天的操作编号）
+const PEND_KEY = { reg: 'vocab_pend_reg', rk: 'vocab_pend_rk' }, PEND_TTL = 2 * 86400000;
+const ssGet = k => { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+const ssPut = (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const pendEntry = () => { try { return location.pathname + '?k=' + (new URL(location.href).searchParams.get('k') || ''); } catch (e) { return location.pathname; } };
+const pendOk = p => !!p && typeof p === 'object' && typeof p.op === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(p.op) && typeof p.k === 'string' && Number(p.at) > Date.now() - PEND_TTL;
+const pendId = (t, P) => t === 'reg' ? P.entry : normKey(P.k);
+const pendSave = (t, a) => ssPut(PEND_KEY[t], Object.keys(a).length ? a : null);
+// 第 5 版：待办表用没有原型的对象（Object.create(null)），读的时候只认自己存进去的键（hasOwn）——
+//   专属文字正好是 constructor、toString 这样的词时，不会被当成「有一笔待办」。
+//   hasOwn 用 Object.prototype.hasOwnProperty.call（和 Object.hasOwn 一样；Object.hasOwn 旧手机微信里没有）
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+function pendMap(t) {   // {入口或旧钥匙: 待办}；顺手清掉过期的、格式不对的
+  const v = ssGet(PEND_KEY[t]), out = Object.create(null);
+  if (v && typeof v === 'object' && !Array.isArray(v)) for (const id of Object.keys(v)) {
+    const p = v[id];
+    if (pendOk(p) && (t === 'reg' ? typeof p.name === 'string' && p.entry === id : typeof p.nk === 'string' && pendId(t, p) === id)) out[id] = p;
+  }
+  if (v !== null && JSON.stringify(v) !== JSON.stringify(out)) pendSave(t, out);
+  return out;
+}
+const pendGet = (t, id) => { const a = pendMap(t); return hasOwn(a, id) ? a[id] : null; };
+const pendPut = (t, P) => { const a = pendMap(t), id = pendId(t, P); a[id] = Object.assign({ at: Date.now() }, P); pendSave(t, a); };
+const pendDel = (t, P) => { const a = pendMap(t), id = pendId(t, P); if (hasOwn(a, id) && a[id].op === P.op) { delete a[id]; pendSave(t, a); } };
+// 第 5 版：手动点「再试一次」也看 2 天的期限（按第一次发出的时间 at）：过了就不再重发旧操作，请学生先用专属文字从首页进入看看
+const pendFresh = P => !!P && Number(P.at) > Date.now() - PEND_TTL;
+const PEND_OLD = { reg: '这一次已经过了 2 天，不再重发：请先用专属文字从首页进入，看看注册好了没有', rk: '这一次已经过了 2 天，不再重发：请先用专属文字从首页进入，看看改成没有' };
+function pendLanded(k) {
+  const n = normKey(k); if (!n) return;
+  for (const t of ['reg', 'rk']) {
+    const a = pendMap(t); let ch = false;
+    for (const id of Object.keys(a)) if (normKey(t === 'reg' ? a[id].k : a[id].nk) === n) { delete a[id]; ch = true; }
+    if (ch) pendSave(t, a);
+  }
+}
 
 // ── 第 40 步：打印词单（学生端、管理端共用）。用浏览器打印，不生成 PDF 文件；这里不改学习记录 ──
 // info＝{title 纸上写的哪一份（本周的词（第 3 周）／错词本…）, who 学生名字, words [{id, w, r, p, m, ex [[日文例句, 中文], …]}], exOk 有没有例句可以印, exWhy 没有的原因,
@@ -700,7 +865,8 @@ async function printPreview(info, words, o) {
 async function boot() {
   const app = $('app');
   app.classList.remove('has-shell');
-  if (!KEY) { app.innerHTML = '<div class="wrap boot">请用老师发给你的专属链接打开。</div>'; return; }
+  // 第 41 步：没带钥匙＝首页（进入我的页面、第一次来？注册）。中转的 go 不对（index.html 记下的 GO_BAD）或地址解析不对：首页说一句「这个链接不对」
+  if (!KEY) { const bad = KEY_P.bad || (typeof GO_BAD !== 'undefined' && GO_BAD ? LINK_BAD : ''); home(bad ? { msg: bad } : {}); return; }
   const retry = '<p><button class="btn" onclick="location.reload()">重新打开</button></p>';
   try {
     const d = await rpc('stu_load', { cv: CV }, { obj: true });
@@ -708,13 +874,147 @@ async function boot() {
     app.classList.add('has-shell');
     Stu.start(d);
   } catch (e) {
+    // 第 41 步分流：「没有权限」照旧转管理端；先判「已经停用」（门卫找不到钥匙时的说法「链接无效或已停用」里也有「停用」两个字），再判「链接无效」→ 首页（进入框预填）；
+    //   网络错、别的错照旧「重新打开」，不送去首页
     if (/没有权限/.test(e.message)) {
       try { const d = await rpc('adm_load', {}, { obj: true }); document.title = '单词系统 · 管理'; app.classList.add('has-shell'); Adm.start(d); }
       catch (e2) { app.classList.remove('has-shell'); app.innerHTML = '<div class="wrap boot">' + esc(e2.message) + retry + '</div>'; }
-    } else if (/链接无效|停用/.test(e.message)) {
+    } else if (/已经停用/.test(e.message)) {
       app.innerHTML = '<div class="wrap boot">' + esc(e.message) + '<p class="muted">请联系老师重新发一条链接。</p></div>';
+    } else if (/链接无效/.test(e.message)) {
+      home({ pre: KEY_RAW, msg: '没找到这个专属文字，检查一下有没有打错；忘了的话问老师' });
     } else {
       app.innerHTML = '<div class="wrap boot">' + esc(e.message) + retry + '</div>';
     }
   }
+}
+
+// ── 第 41 步：首页（没带钥匙、或者带的钥匙找不到）：「进入我的页面」＋「第一次来？注册」 ──
+// 进入框：和直接打开链接同一套解析（parseEntry → keyOfUrl）；链接不对、不是本站的，当场说，不发请求（不算试错）
+function home(opt = {}) {
+  const app = $('app');
+  app.classList.remove('has-shell'); app.dataset.role = 'home';
+  document.title = '单词学习';
+  app.innerHTML = '<main class="wrap home"><h1 class="home-t">单词学习</h1>' +
+    '<section class="box home-in" aria-labelledby="hInH"><h2 id="hInH">进入我的页面</h2>' +
+    // 第 3 版：不限长度（不截断粘进来的内容；太长的提交时说「内容太长」）
+    '<form class="form" id="hEnter" novalidate><label for="hKey">专属文字（整条学习链接也可以）</label><input id="hKey" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">' +
+    '<div class="hmsg" id="hMsg" role="status"></div><button class="btn main" id="hGo">进入</button></form><div id="hPend"></div></section>' +
+    '<section class="box home-reg" aria-labelledby="hRegH"><h2 id="hRegH">第一次来？注册</h2><div id="hReg"><div class="muted">正在读取……</div></div></section></main>';
+  const inp = $('hKey'), say = (t, bad) => { const el = $('hMsg'); el.textContent = t || ''; el.classList.toggle('bad', !!bad); };
+  if (opt.pre) inp.value = opt.pre;   // 当普通文字放进框里（不当网页代码）
+  if (opt.msg) say(opt.msg, true);
+  $('hEnter').addEventListener('submit', async e => {
+    e.preventDefault();
+    const b = $('hGo'); if (b.disabled) return;
+    const pe = parseEntry(inp.value);
+    if (pe.bad) { say(pe.bad, true); inp.focus(); return; }
+    const k = pe.k || '';
+    if (!normKey(k)) { say(pe.none && inp.value.trim() ? '这是首页的链接，里面没有专属文字' : '请先输入专属文字', true); inp.focus(); return; }
+    busy(b, true); say('正在找……');
+    let r;
+    try { r = await rpc('stu_reg', { act: 'enter', a: { k } }, { obj: true, nok: true, timeout: 20000 }); }
+    catch (er) {
+      if (regMissing(er)) { location.replace('/' + encodeURIComponent(normKey(k))); return; }   // 数据库还没升级到第 41 步：直接打开（由学生页判断）
+      busy(b, false); say(er.net || er.timeout ? '网络不太稳定，没连上，请再点一次「进入」' : er.message, true); return;
+    }
+    if (r.ok && r.key) { say('找到了，正在打开……'); location.replace('/' + encodeURIComponent(r.key)); return; }
+    busy(b, false); say(r.msg || '没成功，请再试一次', true);
+  });
+  homeReg($('hReg'));
+  homeRk($('hPend'));
+}
+// 第 3 版：这个标签页里还有没确认的「改专属文字」（改的时候两次都没收到回复，刷新后旧链接已经打不开了，就落到首页）：用原编号、原内容核对一次。
+//   改好了＝直接进新链接；明确没改成＝说原因、清掉；还是不知道＝给「再试一次」（还是这一次）
+// 第 4 版：只在两种首页自动核对——没带钥匙的首页（这个标签页里所有没确认的改文字，新的先核对），或者带的钥匙整理后正好是发起时的旧钥匙
+//   （失效旧链接打开的首页：只核对这把旧钥匙的那一笔）。打开的是别的失效链接：不碰别人的待办。核对出结果只清这一笔
+async function homeRk(box) {
+  if (!box) return;
+  const all = pendMap('rk'), list = KEY ? (hasOwn(all, KEY) ? [all[KEY]] : []) : Object.values(all).sort((a, b) => num(b.at) - num(a.at));
+  if (!list.length) return;
+  if (KEY) { const m = $('hMsg'); if (m) { m.textContent = ''; m.classList.remove('bad'); } }   // 打开的就是改之前的旧链接：不说「没找到」，等核对的结果
+  const show = (t, bad, P) => { box.innerHTML = '<div class="hmsg' + (bad ? ' bad' : '') + '" id="hPendMsg" role="status">' + esc(t) + '</div>' + (P ? '<button type="button" class="btn" id="hPendRe">再试一次</button>' : '');
+    // 第 5 版：手动「再试一次」也看 2 天期限（页面一直开着的时候 pendMap 不会替它清）
+    if (P) $('hPendRe').addEventListener('click', () => { if (pendFresh(P)) homeRk(box); else { pendDel('rk', P); show(PEND_OLD.rk, true); } }); };
+  for (const P of list) {
+    show('上次改专属文字没收到回复，正在核对……');
+    const x = await sendOp('stu_reg', { act: 'rekey', a: { k: P.k, nk: P.nk, op: P.op } });
+    if (x.unsure) { show('网络不太稳定（或者服务器正忙），还是不知道上次改专属文字好了没有：请稍后点「再试一次」（还是那一次，不会重复改）', true, P); return; }
+    pendDel('rk', P);
+    if (!x.e && x.r.ok && x.r.key) { show('上次改的专属文字已经改好了，正在打开新链接……'); location.replace('/' + encodeURIComponent(x.r.key)); return; }
+    show('上次改专属文字没有改成：' + (x.e ? x.e.message : x.r.msg || '请再试一次'), true);
+  }
+}
+// 注册那一块：先读一次注册开没开（提交时数据库还会再查一次）
+// 第 3 版：这个标签页里还有没确认的注册（两次都没收到回复后刷新了）：不管现在开没开，先用原编号、原内容核对（名字、文字照原样放回框里、锁住）
+// 第 4 版：只认在这个入口（同一个路径＋k）发起的那一笔；别的入口发起的不核对、也不删
+async function homeReg(box) {
+  const pd = pendGet('reg', pendEntry());
+  if (!pd) {
+    let st;
+    try { st = await rpc('stu_reg', { act: 'status', a: {} }, { obj: true, nok: true, timeout: 20000 }); }
+    catch (er) {
+      if (regMissing(er)) { box.innerHTML = '<div class="muted">注册暂时用不了，请联系老师。</div>'; return; }
+      box.innerHTML = '<div class="muted">没读到能不能注册（' + esc(er.net || er.timeout ? '网络不太稳定' : er.message) + '）。<button type="button" class="gbtn" id="hRegRe">再试一次</button></div>';
+      $('hRegRe').addEventListener('click', () => { box.innerHTML = '<div class="muted">正在读取……</div>'; homeReg(box); });
+      return;
+    }
+    if (!st.regOn) { box.innerHTML = '<div class="muted" id="hRegOff">暂时不开放注册，请联系老师</div>'; return; }
+  }
+  box.innerHTML = '<form class="form" id="hRegF" novalidate>' +
+    '<label for="rName">名字</label><input id="rName" maxlength="30" autocomplete="off"><small class="khint">填老师认识你的称呼就行</small>' +
+    '<label for="rKey">专属文字</label><input id="rKey" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false">' +
+    '<small class="khint">像密码一样，别用自己的名字，谁知道就能进你的页面</small><small class="khint">推荐字母＋数字，发微信不容易断开；汉字、假名也可以</small>' +
+    '<ul class="krules" id="rRules" aria-label="专属文字的规则"></ul><div class="kprev" id="rPrev"></div>' +
+    '<div class="hmsg" id="rMsg" role="status"></div><button class="btn main" id="rGo">注册</button></form>';
+  const nmI = $('rName'), kI = $('rKey'), say = (t, bad) => { const el = $('rMsg'); el.textContent = t || ''; el.classList.toggle('bad', !!bad); };
+  const paint = () => keyHint($('rRules'), $('rPrev'), kI.value, nmI.value);
+  const edit = () => { if (!$('rGo').disabled) say(''); paint(); };   // 改了输入：上一次的提示收起来（正在提交时不动）
+  nmI.addEventListener('input', edit); kI.addEventListener('input', edit); paint();
+  // 第 2 版：pend＝网络断了、不知道注册好了没有的那一次 {op, name, k}：两个输入框锁住，按钮变「再试一次」，用同一个操作编号再发（服务器认编号，不会建两个人）
+  // 第 3 版：第一次发请求之前就记下 pend（也存进 sessionStorage，见 pendPut），发的时候两个输入框也锁住；拿到明确的结果才清掉
+  let pend = pd;
+  const lockIn = on => { nmI.readOnly = on; kI.readOnly = on; $('rGo').textContent = on ? '再试一次' : '注册'; };
+  const send = async (again) => {
+    const b = $('rGo'); if (b.disabled) return;
+    let P = pend;
+    if (!P) {
+      const nm = nmI.value.trim();
+      if (!nm) { say('请先填名字', true); nmI.focus(); return; }
+      const r0 = paint();
+      if (r0.bad) { say(r0.bad, true); kI.focus(); return; }
+      P = { op: opId(), name: nm, k: kI.value, entry: pendEntry(), at: Date.now() };
+    } else if (!pendFresh(P)) {   // 第 5 版：手动「再试一次」也看 2 天期限（按第一次发出的时间）
+      pend = null; pendDel('reg', P); lockIn(false); say(PEND_OLD.reg, true); return;
+    }
+    pend = P; pendPut('reg', P);
+    busy(b, true); nmI.readOnly = true; kI.readOnly = true;
+    say(again === 'check' ? '上次注册没收到回复，正在核对……' : again ? '正在重试……' : '正在注册……');
+    const x = await sendOp('stu_reg', { act: 'register', a: { name: P.name, k: P.k, op: P.op } });
+    busy(b, false);
+    if (x.unsure) { lockIn(true); say('网络不太稳定（或者服务器正忙），没收到回复，不知道注册好了没有。请稍后点「再试一次」（还是这一次，不会重复注册）', true); return; }
+    pend = null; pendDel('reg', P); lockIn(false);
+    if (x.e) { say(x.e.message, true); return; }
+    const r = x.r;
+    if (r.ok && r.key) { regDone(r.key); return; }   // 确认是这一次注册成功了才进成功页
+    say(r.msg || '没成功，请再试一次', true);
+    if (r.state === 'closed') box.innerHTML = '<div class="muted" id="hRegOff">暂时不开放注册，请联系老师</div>';
+  };
+  $('hRegF').addEventListener('submit', e => { e.preventDefault(); send(!!pend); });
+  if (pd) { nmI.value = pd.name; kI.value = pd.k; paint(); lockIn(true); send('check'); }   // 刷新前没确认的那一次：原样核对
+}
+// 注册好了：先把地址栏换成这个学生的链接 /专属文字（清掉 k、go 等参数；第 2 版：停在这一页当场收藏、刷新都对），
+// 再显示两行大字（专属文字、完整链接），复制链接，提示截图和微信收藏，「开始学习」进学生页
+// 第 3 版：换地址栏万一出错（浏览器不让改）：不留在这一页（这时地址栏还是旧地址，收藏了会是旧的），直接整页打开新链接
+function regDone(k) {
+  try { history.replaceState(null, '', '/' + encodeURIComponent(k)); } catch (e) { location.replace('/' + encodeURIComponent(k)); return; }
+  const app = $('app'), url = location.origin + '/' + k;
+  app.innerHTML = '<main class="wrap home"><h1 class="home-t">注册好了</h1><section class="box regok" aria-labelledby="okH"><h2 id="okH" class="sr-only">你的专属链接</h2>' +
+    '<div class="lab">专属文字</div><div class="kbig" id="okKey">' + esc(k) + '</div>' +
+    '<div class="lab">完整链接</div><div class="kbig lnk" id="okUrl">' + esc(url) + '</div>' +
+    '<div class="note">截图保存；在微信里打开后点右上角 ⋯ →「收藏」，下次从收藏打开。</div>' +
+    '<div class="row"><button type="button" class="btn" id="okCopy">复制链接</button><button type="button" class="btn main" id="okGo">开始学习</button></div></section></main>';
+  $('okCopy').addEventListener('click', () => copyText(keyCopyText(k)));
+  $('okGo').addEventListener('click', () => location.replace('/' + encodeURIComponent(k)));
+  try { $('okGo').focus({ preventScroll: true }); } catch (e) {}
 }

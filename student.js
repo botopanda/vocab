@@ -8,13 +8,17 @@ const Stu = (() => {
   // 复习本轮的打卡：每次评分记下「哪一周、哪一天」要打卡，每一条单独存进这个浏览器（名字＝学生摘要＋周＋日，不存钥匙），
   // 服务器确认记上了那一天才删掉那一条；每次用时都重新扫一遍（另一个标签页存的也算）。存不进浏览器的只记在页面里（memMk），并提醒先别关页。
   // 关页重开、再复习一遍、下一次评分都会接着补。每一天单独发、单独确认（过了半夜两天各记各的）
-  const PMK = 'vocab_rmark_' + (() => { let h = 7; for (const ch of KEY) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0).toString(36); })() + '_';
+  const khash = s => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
+  // 第 41 步（第 2 版）：PMK、PRD、PSEEN、PSEEN1 先按钥匙的摘要（和以前一样）；学生页读到学生的稳定标识（stu_load 的 me.id）以后换成按学生归组（grpUse），
+  //   改了专属文字（自己改、老师代改）以后待补的打卡、复习进度、「看过」照样补发
+  let PMK = 'vocab_rmark_' + khash(KEY) + '_';
   const memMk = new Map(), mkSending = new Set(), mkDone = new Set();   // 存不进浏览器的；正在发的；服务器已经确认的（周|日）
   let mkErr = '';
   // 第 39 步：复习本轮的进度（数据库跑过第 39 步才有：取卡的回复带 goal）。这一轮第一次复习某个词时记下「哪一周、哪一天、哪个词」，
   // 每个词单独一条存进这个浏览器（名字＝前缀＋周＋日＋词号，不存钥匙；另一个标签页存的也算、只删自己确认的那一条），
   // 按「周＋日」一起发给服务器（act＝done，顺带给那天打卡，和 mark 一样）；服务器确认了才删。存不进浏览器的只记在页面里（memRd）
-  const PRD = 'vocab_rdone_' + PMK.slice(12), memRd = new Map(), rdSending = new Set();
+  let PRD = 'vocab_rdone_' + PMK.slice(12);
+  const memRd = new Map(), rdSending = new Set();
   // rdOk：这个页面里服务器确认过的「哪一周|哪个词 → 第一次复习的那天」（每次记进度的回复都并进来、取最早的那天）。
   //   只用来判断评分时这个词还要不要逐词记（rvOk）；页面上显示的「已经复习」只看 D.rg.done（见 rgPick、rgNow）
   const rdOk = new Map();
@@ -157,7 +161,52 @@ const Stu = (() => {
     D.rg = rgPick(old, g, false);
     if (old && typeof old === 'object' && old.start === g.start && old.rk !== g.rk && rq > rgSeen) rgDiff = true;
   }
-  function start(d) { $('app').dataset.role = 'stu'; document.documentElement.classList.add('stu-app'); if (!Number.isFinite(d._rq)) d._rq = ++rgSent; apply(d); resetQueue(); render(); flushMarks(); flushRound(); seenRetry(); }   // 上次没确认的打卡、复习本轮的进度、没报上的「看过」：打开页面就补；11-27：标上学生页（手机宽度时页签放到最下面）
+  // 第 41 步（第 2 版）：待补记录按学生归组。G＝学生标识的摘要（前面加「u-」，和按钥匙算的摘要分开）。
+  //   这台设备上记下「钥匙摘要 → 学生标识」（vocab_kmap，最多 30 条）；每次打开时，把属于这个学生的各把钥匙（这一把、以前在这台设备上用过的）名下
+  //   还没补的打卡（vocab_rmark_）、复习进度（vocab_rdone_）、「看过」（vocab_seen1_）并到学生组里，再补发。数据库还没跑第 41 步（没有 me.id）时照旧按钥匙
+  // 第 3 版：
+  //   · 学生组直接用完整的 me.id（不再缩成短摘要，免得两个学生碰巧算成同一组）；vocab_kmap 的键前面加字母「h」（纯数字的键会被排到最前面，超过 30 条时会先被删）
+  //   · 随身听、快刷的个人设置（vocab_lsset_、vocab_qfset_）、快刷续刷的位置（vocab_qfpos_）、会／不会小标（vocab_qfmk_）也跟着学生走：
+  //     这四个存储名在这里（拿到学生标识以后）才定下来，按同一套映射把以前按钥匙存的并过来（学生组里已经有的优先，位置按时间取新的）
+  const KMAP = 'vocab_kmap';
+  function lsMove(from, to) {
+    try {
+      const ks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(from)) ks.push(k); }
+      for (const k of ks) { const v = localStorage.getItem(k); if (v !== null) localStorage.setItem(to + k.slice(from.length), v); localStorage.removeItem(k); }
+    } catch (e) {}
+  }
+  // 一整份存的（随身听、快刷的设置、位置、小标）：from 的并进 to（to 已经有的项留着；pos＝快刷位置，同一组词取时间新的那条），然后删掉 from
+  function lsMerge(from, to, pos) {
+    try {
+      const rd = k => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch (e) { return null; } };
+      const a = rd(from); if (a === null) { localStorage.removeItem(from); return; }
+      const b = rd(to) || {}, out = Object.assign({}, a);
+      for (const k of Object.keys(b)) { if (!pos || !out[k] || !b[k] || num(b[k].at) >= num(out[k].at)) { delete out[k]; out[k] = b[k]; } }   // 学生组里的排在后面（快刷小标超过 3000 个时先删旧的）
+      localStorage.setItem(to, JSON.stringify(out)); localStorage.removeItem(from);
+    } catch (e) {}
+  }
+  function grpUse(d) {
+    const sid = d && d.me && typeof d.me.id === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(d.me.id) ? d.me.id : ''; if (!sid) return;
+    const G = 'u-' + sid;
+    if (PMK === 'vocab_rmark_' + G + '_') return;   // 已经换过
+    seenLS();   // 第 36 步网页存的「看过」整份列表：先按钥匙的组拆成每题一条，再一起并过去
+    let map = {}; try { const v = JSON.parse(localStorage.getItem(KMAP) || 'null'); if (v && typeof v === 'object' && !Array.isArray(v)) map = v; } catch (e) {}
+    for (const k of Object.keys(map)) if (!/^h/.test(k) || typeof map[k] !== 'string') delete map[k];
+    // 第 4 版：这把钥匙的摘要已经归给了另一个学生（两把不同的钥匙算出同一个摘要）：分不清那个桶里的旧数据是谁的——
+    //   标成「说不清」（!），谁都不自动合并，旧数据原样留着；以后也不再归给任何人
+    const H = 'h' + khash(KEY), own = H in map && map[H] !== sid ? '!' : sid; delete map[H]; map[H] = own;   // 最近用的排在最后
+    // 第 5 版：裁到 30 条时，标成「说不清」（!）的碰撞标记留着（旧数据还在原处，丢了标记以后可能被人认领）；这一条也不删
+    const ks = Object.keys(map); if (ks.length > 30) ks.filter(k => map[k] !== '!' && k !== H).slice(0, ks.length - 30).forEach(k => { delete map[k]; });
+    try { localStorage.setItem(KMAP, JSON.stringify(map)); } catch (e) {}
+    for (const hk of Object.keys(map)) if (map[hk] === sid) {
+      const h = hk.slice(1);
+      for (const pre of ['vocab_rmark_', 'vocab_rdone_', 'vocab_seen1_']) lsMove(pre + h + '_', pre + G + '_');
+      for (const pre of ['vocab_lsset_', 'vocab_qfset_', 'vocab_qfmk_', 'vocab_qfpos_']) lsMerge(pre + h + '_', pre + G + '_', pre === 'vocab_qfpos_');
+    }
+    PMK = 'vocab_rmark_' + G + '_'; PRD = 'vocab_rdone_' + G + '_'; PSEEN = 'vocab_seenq_' + G; PSEEN1 = 'vocab_seen1_' + G + '_';
+    K_LS = 'vocab_lsset_' + G + '_'; K_QF = 'vocab_qfset_' + G + '_'; K_POS = 'vocab_qfpos_' + G + '_'; K_MK = 'vocab_qfmk_' + G + '_';
+  }
+  function start(d) { grpUse(d); $('app').dataset.role = 'stu'; document.documentElement.classList.add('stu-app'); if (!Number.isFinite(d._rq)) d._rq = ++rgSent; apply(d); resetQueue(); render(); flushMarks(); flushRound(); seenRetry(); rkResume(); }   // 上次没确认的打卡、复习本轮的进度、没报上的「看过」：打开页面就补；11-27：标上学生页（手机宽度时页签放到最下面）；第 41 步（第 3 版）：没确认的改文字接着核对
   // 读取一次：比后面发出的请求还晚回来的、比页面上已经显示的日期或周还旧的，都不用（返回 null）
   const behind = d => !!(D && D.week && d.week && (d.week.today < D.week.today || (d.week.today === D.week.today && d.week.no < D.week.no)));
   async function load() {
@@ -414,7 +463,7 @@ const Stu = (() => {
   // 第 37 步起每道题单独一个浏览器条目（名字＝前缀＋练习编号_题号，值＝存的时间）：同一个学生开着几个标签页同时存、同时删，也只动自己那一条，
   // 不会像以前一份列表那样被另一页写回去盖掉。报上了、或者服务器明确拒绝了，只删这一条。存不进浏览器就只记在页面里。
   // 以前（第 36 步网页）存的一份列表：读到就拆成每题一条再删掉
-  const PSEEN = 'vocab_seenq_' + PMK.slice(12), PSEEN1 = 'vocab_seen1_' + PMK.slice(12);
+  let PSEEN = 'vocab_seenq_' + PMK.slice(12), PSEEN1 = 'vocab_seen1_' + PMK.slice(12);   // 第 41 步（第 2 版）：grpUse 会换成按学生归组
   const seenQ = new Map(), seenOk = new Set(), seenTry = new Set();
   const seenKeys = () => { const ks = []; try { for (let j = 0; j < localStorage.length; j++) { const k = localStorage.key(j); if (k && k.startsWith(PSEEN1)) ks.push(k); } } catch (e) {} return ks; };
   const seenLS = () => {
@@ -1976,7 +2025,9 @@ const Stu = (() => {
   const examOpen = () => (D.tests || []).some(x => x.started && !x.done);   // 这周有开了考、还没交卷的测验：和刷题、词表一样先停
   const LQMAX = 300;   // 从词表带去随身听、快刷一次最多几个（本周的词、错词本不限）
   // 存在这个浏览器里（名字按学生链接算的摘要，不存钥匙）：随身听、快刷自己改过的设置；快刷刷到第几个；会／不会小标。存不进浏览器的只记在页面里
-  const LQH = PMK.slice(12), K_LS = 'vocab_lsset_' + LQH, K_QF = 'vocab_qfset_' + LQH, K_POS = 'vocab_qfpos_' + LQH, K_MK = 'vocab_qfmk_' + LQH, MEM = {};
+  // 第 41 步（第 3 版）：先按钥匙的摘要；学生页读到学生标识以后由 grpUse 换成按学生归组（改了专属文字也不丢）
+  let K_LS = 'vocab_lsset_' + PMK.slice(12), K_QF = 'vocab_qfset_' + PMK.slice(12), K_POS = 'vocab_qfpos_' + PMK.slice(12), K_MK = 'vocab_qfmk_' + PMK.slice(12);
+  const MEM = {};
   const jget = k => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch (e) {} return MEM[k] || null; };
   const jput = (k, v) => { MEM[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   // 设置＝老师设的默认（三层设置，学生页读取时给）＋学生在这个浏览器里自己改过的项（只存改过的；老师以后改默认，没改过的项跟着变）
@@ -2478,6 +2529,84 @@ const Stu = (() => {
     if (want === 'cancel' && w.status === 'approved') { refreshSide('map'); return; }   // 方案刚换了：重新读取一次
     if (tab === 'map') render();
   }
+  // ── 第 41 步：「我的」页的专属链接：现在的专属文字、复制链接、改专属链接（数据库还没升级到第 41 步时不显示：学生页读取的 ex 里没有 stuOn） ──
+  const has41 = () => !!(D && D.ex && typeof D.ex === 'object' && 'stuOn' in D.ex);
+  function keyHTML() {
+    if (!has41()) return '';
+    const rnd = /^[0-9a-f]{64}$/.test(KEY);
+    return '<div class="box" id="mykey"><h2>我的专属链接</h2>' +
+      '<div class="kcur"><span class="muted">专属文字</span><b>' + (rnd ? '老师发的随机文字' : esc(KEY)) + '</b></div><div class="klink">' + esc(location.origin + '/' + KEY) + '</div>' +
+      '<div class="row kbtns"><button type="button" class="gbtn" data-act="kcopy">复制链接</button><button type="button" class="gbtn" data-act="rekey">改专属链接</button></div>' +
+      '<div class="small muted">谁知道这个链接谁就能进你的页面，不要发到群里。' + (rnd ? '可以改成自己好记的文字。' : '') + '</div></div>';
+  }
+  // 改专属链接：输新文字（规则提示和注册时一样，不实时查重）→ 确认 → 改好就整页换到新链接（旧的马上打不开）。
+  // 第 2 版：带操作编号。rkPend＝网络断了、不知道改好了没有的那一次 {op, nk, v}：输入框锁住，按钮变「再试一次」，用同一个编号再发（不会改两次、不会多算次数）；
+  //   这时不叫学生去首页，旧页面（旧入口）先留着；关了窗再打开也接着用这一次。确认是这一次改成功了才进新链接
+  // 第 3 版：rkPend 在第一次发请求之前就记下（也存进这个标签页的 sessionStorage：刷新后旧链接还能打开，就在学生页这里接着核对；打不开了，在首页核对）；
+  //   rkBusy＝正在发：这时关掉窗再打开，显示「正在改……」、输入框锁住，不能换文字另发；rkUI＝开着的那个窗（发完了按结果更新它；窗关着就用黑色提示说）
+  let rkPend = null, rkBusy = false, rkUI = null;
+  const RK_UNSURE = '网络不太稳定（或者服务器正忙），没收到回复，不知道改好了没有。这个页面先别关；请稍后点「再试一次」（还是这一次，不会重复改，也不多算次数）';
+  // 按现在的状态画「改专属链接」窗：在途＝锁住、按钮转圈；没确认＝锁住、「再试一次」；都没有＝放开
+  function rkPaint(msg, bad) {
+    const u = rkUI; if (!u || !u.m.isConnected) return false;
+    if (rkPend) { u.inp.value = rkPend.nk; u.paint(); }
+    u.inp.readOnly = !!rkPend; busy(u.b, rkBusy);
+    u.b.textContent = rkPend && !rkBusy ? '再试一次' : '改好了';
+    if (msg !== undefined) u.say(msg, bad);
+    return true;
+  }
+  async function rkSend(P, how) {
+    if (rkBusy) return;
+    if (!pendFresh(P)) {   // 第 5 版：手动「再试一次」也看 2 天期限（按第一次发出的时间）：过了就不再重发旧操作
+      rkPend = null; pendDel('rk', P);
+      if (!rkPaint(PEND_OLD.rk, true)) toast(PEND_OLD.rk, 6000);   // 窗开着：写在窗里（输入框放开）；关着：黑色提示
+      return;
+    }
+    rkPend = P; pendPut('rk', P); rkBusy = true;
+    rkPaint(how === 'check' ? '上次改专属链接没收到回复，正在核对……' : how ? '正在重试……' : '正在改……', false);
+    const x = await sendOp('stu_reg', { act: 'rekey', a: { k: P.k, nk: P.nk, op: P.op } });
+    rkBusy = false;
+    if (x.unsure) { if (!rkPaint(RK_UNSURE, true)) toast('改专属链接：网络不太稳定，还不知道改好了没有。请在「我的」→「改专属链接」点「再试一次」', 6000); return; }
+    rkPend = null; pendDel('rk', P);   // 第 4 版：只清这把旧钥匙的这一笔
+    const r = x.e ? null : x.r;
+    if (r && r.ok && r.key) { if (!rkPaint('改好了，正在打开新链接……', false)) toast('专属链接已经改好了，正在打开新链接……'); location.replace('/' + encodeURIComponent(r.key)); return; }
+    const t = x.e ? x.e.message : r.msg || '没成功，请再试一次';
+    if (!rkPaint(t, true)) { toast((how === 'check' ? '上次改专属链接没有改成：' : '改专属链接没成功：') + t, 6000); return; }
+    if (r && (r.state === 'notfound' || r.state === 'inactive')) { rkUI.m.querySelector('#rkm').insertAdjacentHTML('beforeend', ' <a href="/">去首页</a>'); }
+  }
+  // 学生页打开时：这个标签页里有这把钥匙没确认的改文字（刷新前两次都没收到回复）：用原编号、原内容核对一次
+  // 第 4 版：先清掉已经落地的（以这把钥匙为目标的注册、改文字待办：已经用它进来了）；待办按旧钥匙分开存，只取这把钥匙的那一笔
+  function rkResume() {
+    pendLanded(KEY);
+    const P = pendGet('rk', KEY);
+    if (P) rkSend(P, 'check');
+  }
+  function rekeyModal() {
+    const nm = (D.me && D.me.name) || '';
+    const m = modal('<h2>改专属链接</h2><form class="form" id="rkf" novalidate><label for="rkk">新的专属文字</label><input id="rkk" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false">' +
+      '<small class="khint">像密码一样，别用自己的名字；推荐字母＋数字，发微信不容易断开；汉字、假名也可以</small>' +
+      '<ul class="krules" id="rkr" aria-label="专属文字的规则"></ul><div class="kprev" id="rkp"></div><div class="hmsg" id="rkm" role="status"></div>' +
+      '<div class="row"><button type="button" class="btn" data-close>取消</button><button class="btn main" id="rks">改好了</button></div>' +
+      '<div class="small muted">每天最多改 5 次。改了以后，旧链接和以前的收藏马上打不开。</div></form>');
+    const inp = m.querySelector('#rkk'), b = m.querySelector('#rks'), say = (t, bad) => { const el = m.querySelector('#rkm'); el.textContent = t || ''; el.classList.toggle('bad', !!bad); };
+    const paint = () => keyHint(m.querySelector('#rkr'), m.querySelector('#rkp'), inp.value, nm);
+    rkUI = { m, inp, b, say, paint };
+    inp.addEventListener('input', () => { say(''); paint(); }); paint();   // 改了输入：上一次的提示收起来
+    if (rkBusy) rkPaint('正在改……', false);                                // 上一次还在发：锁住，不能换文字另发
+    else if (rkPend) rkPaint(RK_UNSURE, true);                             // 上一次还没确认：接着用那一次
+    m.querySelector('#rkf').addEventListener('submit', async e => {
+      e.preventDefault();
+      if (b.disabled || rkBusy) return;
+      if (rkPend) { rkSend(rkPend, true); return; }
+      const r0 = paint();
+      if (r0.v && r0.v === KEY) { say('现在用的就是这个', true); return; }
+      if (r0.bad) { say(r0.bad, true); inp.focus(); return; }
+      const v = await ask('确定改专属链接？', '改完以后，旧链接和以前的收藏马上打不开；新链接：<br><b>' + esc(location.origin + '/' + r0.v) + '</b><br>打开新页面后，在微信右上角 ⋯ 重新点一次「收藏」。', [['no', '先不改'], ['yes', '确定改', true]], { escOk: true });
+      if (v !== 'yes' || !m.isConnected || rkBusy || rkPend) return;
+      rkSend({ op: opId(), k: KEY, nk: inp.value, v: r0.v, at: Date.now() });   // 第 5 版：记下第一次发出的时间（2 天期限按它算）
+    });
+  }
+
   // 候选方案：上面写的是换过去后这个学生实际的学法（默认＋方案＋他自己单独的设置）；老师给他单独调过、和方案本来的说法不一样时，写明方案本来是什么
   const ownNote = x => x.mine && lvText(x.mine) !== lvText(x.lv) ? '<div class="sub ownl">老师给你单独调过学法，上面是换过去后你实际的学法；这个方案本来是：' + esc(lvText(x.lv)) + '</div>' : '';
 
@@ -2521,6 +2650,7 @@ const Stu = (() => {
     h += '<div class="sech"><span>最近 30 天</span><small>学过卡、复习过或考过试就亮</small></div><div class="grp calg"><div class="cal">' + cal + '</div><div class="calf"><span>' + md(addDays(D.week.today, -29)) + '</span><span>今天</span></div></div>';
     h += '<div class="sech"><span>成就</span></div><div class="grp badges">' + BADGES.map(([k, n, name]) => '<span class="badge' + ((k === 'streak' ? Math.max(num(s.streak), num(s.best)) : num(s[k])) >= n ? ' got' : '') + '">' + name + '</span>').join('') + '</div>';
     h += planHTML();
+    h += keyHTML();   // 第 41 步：我的专属链接（复制、改专属链接）
     if ((D.class || []).length) {
       h += '<div class="box classb"><h2>' + esc(D.me.grp) + ' <small>同班同学，按名字排</small></h2><div class="list">' + D.class.map(m =>
         '<div class="it"><span class="nm">' + esc(m.name) + (m.me ? ' <span class="chip">我</span>' : '') + '</span><span class="sub">' + (m.today ? '<span class="chip ok">今天学了</span> ' : '') + '连续 ' + num(m.streak) + ' 天 · 本周练过 ' + num(m.week) + ' 个</span></div>').join('') + '</div></div>';
@@ -2655,6 +2785,8 @@ const Stu = (() => {
     if (act === 'lqback') { lqBack(); return; }
     // 第 40 步：打印（只打开打印的对话框；不改学习记录）
     if (act === 'errview') { errCompact = !errCompact; render(); return; }
+    if (act === 'kcopy') { copyText(keyCopyText(KEY)); return; }   // 第 41 步：「我的」页复制专属链接、改专属链接
+    if (act === 'rekey') { if (tab === 'map') rekeyModal(); return; }
     if (act === 'prgo') { if (tab === 'map' && !T && PRSRC) prOpen(PRSRC, a); return; }
     if (act === 'prweek') { if (!T) prOpen('week', a); return; }
     if (act === 'prerr') { if (tab === 'err' && !T) prOpen('errf', a); return; }

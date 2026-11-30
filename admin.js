@@ -32,6 +32,7 @@ const Adm = (() => {
   const has37 = () => !!(D && D.global && 'wlOn' in D.global);   // 数据库跑过第 37 步（所有学生的默认里有词表的设置）
   const has38 = () => !!(D && D.global && 'acOn' in D.global);   // 数据库跑过第 38 步（所有学生的默认里有听力、随身听、快刷的设置）
   const has39 = () => !!(D && D.global && 'chkOn' in D.global);   // 数据库跑过第 39 步（所有学生的默认里有一个月后抽查、回顾周每天的目标）
+  const has41 = () => !!(D && typeof D.regOn === 'boolean');      // 数据库跑过第 41 步（管理端读取多给注册开关 regOn；学生多给 self_reg、ex_on）
   const ORDS = [['seq', '按顺序'], ['rand', '打乱']];
   // 刷题可选范围（第 36 步）：没写的算开
   const DSC = [['learned', '学过的词'], ['err', '错词本里的词'], ['dwrong', '我刷题时错过的'], ['week', '本周的词'], ['all', '全部（含没学过的）']];
@@ -155,7 +156,9 @@ const Adm = (() => {
 
   function stuHTML() {
     return '<section class="stu-col" aria-labelledby="stuH"><div class="stu-head">' +
-      '<div class="sh-t"><h2 id="stuH" tabindex="-1">学生</h2><span class="sh-b"><button type="button" class="btn tint sm" data-a="add">＋ 加学生</button><button type="button" class="gbtn" data-a="reload">重新读取</button></span></div>' +
+      '<div class="sh-t"><h2 id="stuH" tabindex="-1">学生</h2><span class="sh-b"><button type="button" class="btn tint sm" data-a="add">＋ 加学生</button>' +
+      '<button type="button" class="gbtn regsw" data-a="regsw" aria-pressed="false" title="首页「第一次来？注册」开不开（关了也不影响已经注册的学生）" hidden>自己注册</button>' +   // 第 41 步：注册开关（paintList 按 D.regOn 写开着／关着）
+      '<button type="button" class="gbtn" data-a="reload">重新读取</button></span></div>' +
       '<input type="search" id="stuQ" maxlength="30" placeholder="搜学生名字、班级或方案…" value="' + esc(stuQ) + '" aria-label="搜学生" autocomplete="off" spellcheck="false">' +
       '<div class="seg sfseg" role="group" aria-label="筛选学生">' + [['all', '全部'], ['attn', '待处理'], ['streak', '打卡中']].map(([k, nm]) => '<button type="button" data-sf="' + k + '" aria-pressed="' + (stuFilter === k) + '">' + nm + ' <em' + (k === 'attn' ? ' class="r"' : '') + '></em></button>').join('') + '</div>' +
       '<button type="button" id="attnSum" class="attn" data-a="attnsum"></button><div id="stuKpi" class="small muted"></div><div id="stuNote" role="status"></div></div>' +
@@ -167,10 +170,11 @@ const Adm = (() => {
     const wk = w ? '第 ' + num(w.no) + ' 周' + (w.kind === 'R' ? '（回顾）' : '') + (w.cur ? '' : '（已到期）') : md(s.start) + ' 开始';
     return '<div class="srow" data-stu="' + esc(s.id) + '" role="button" tabindex="0"' + (s.id === sel ? ' aria-current="true"' : '') + '>' + avHTML(s) +
       '<div class="mid"><div class="nm"><b>' + esc(s.name) + '</b>' + (failOpen(s) ? '<span class="stk bad" data-mk="fail">没及格</span>' : '') + (rq ? '<span class="stk warn" data-mk="req">申请中</span>' : '') +
-      (s.active ? '' : '<span class="stk off" data-mk="off">已停用</span>') + (s.grp ? '<span class="stk grp">' + esc(s.grp) + '</span>' : '') + '</div>' +
+      (s.active ? '' : '<span class="stk off" data-mk="off">已停用</span>') + (s.grp ? '<span class="stk grp">' + esc(s.grp) + '</span>' : '') +
+      (s.self_reg ? '<span class="stk ' + (s.ex_on ? 'sreg' : 'warn') + '" data-mk="sreg">' + (s.ex_on ? '自己注册' : '自己注册·例句未开') + '</span>' : '') + '</div>' +   // 第 41 步：自己注册的只贴一个小标
       '<div class="sub">' + (bar ? '<span class="mini" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(num(w.done) * 100 / num(w.n))) + '%"></i></span><span class="num">' + num(w.done) + '/' + num(w.n) + '</span>' : '') +
       (num(s.streak) > 0 ? '<span class="sfl"><span class="sr-only">连续打卡 </span>' + FLAME + num(s.streak) + ' 天</span>' : '<span>暂无连续打卡</span>') + '</div>' +
-      '<div class="sl2">' + esc(wk) + (s.next_cut != null ? ' · 下周新词 ' + num(s.next_cut) + ' 个' : '') + (dup ? ' · <span class="num">' + esc(idTag(s.id, 4)) + '</span>' : '') + '</div></div></div>';
+      '<div class="sl2">' + esc(wk) + (s.next_cut != null ? ' · 下周新词 ' + num(s.next_cut) + ' 个' : '') + (s.self_reg && s.created ? ' · ' + md(s.created) + '注册' : '') + (dup ? ' · <span class="num">' + esc(idTag(s.id, 4)) + '</span>' : '') + '</div></div></div>';
   }
   // 名单：左菜单人数、三个分段的数、#attnSum、#stuKpi、#stuNote、空白提示、名单行一次更新（不动搜索框）
   function paintList() {
@@ -182,6 +186,8 @@ const Adm = (() => {
     const kp = $('stuKpi'); if (kp) kp.textContent = '在读 ' + nAct + (all > nAct ? '（停用 ' + (all - nAct) + '）' : '') + ' · 没及格待处理 ' + failList().length + ' · 换方案申请 ' + D.reqs.length;
     const nt = $('stuNote'); if (nt) nt.textContent = sel && goneSel && stuOf(sel) ? '已处理：' + who(sel) : '';
     const ft = $('stuFoot'); if (ft) ft.textContent = '词库：' + LV.map(l => l + ' ' + (D.counts[l] || 0)).join(' · ');
+    const rs = document.querySelector('.stu-head [data-a="regsw"]');   // 第 41 步：注册开关（数据库还没到第 41 步时不显示）
+    if (rs) { rs.hidden = !has41(); if (has41()) { rs.textContent = '自己注册：' + (D.regOn ? '开着' : '关着'); rs.setAttribute('aria-pressed', String(D.regOn)); rs.classList.toggle('off', !D.regOn); } }
     const a = document.activeElement, fsid = a && a.closest && a.closest('#stuList') && a.dataset.stu;
     const L = visList();
     if (!all) el.innerHTML = '<div class="empty"><b>还没有学生</b><div class="muted">' + NOSTU + '</div></div>';
@@ -352,7 +358,7 @@ const Adm = (() => {
       s.next_cut != null ? '下周新词 ' + num(s.next_cut) + ' 个' : '', s.active ? '' : '已停用', s.memo ? '备注：' + s.memo : ''].filter(Boolean);
     const todo = todoHTML(s, R);
     return '<div class="dh">' + avHTML(s, 'big') + '<div class="dh-t"><h2 id="detH" tabindex="-1">' + esc(s.name) + ' <small>学生编号 ' + esc(idTag(s.id, 8)) + '</small></h2>' +
-      '<div class="sub">' + esc(subs.join(' · ')) + '</div>' +
+      '<div class="sub">' + esc(subs.join(' · ')) + '</div>' + exRowHTML(s) +
       (lt && lt.manual ? '<div class="dh-st">' + esc(lt.name || '最近一次测验') + ' 老师放行（原分数 ' + num(lt.score) + '/' + num(lt.total) + '）</div>' : '') +
       (lt && lt.fix ? '<div class="dh-st">处理记录：' + esc((lt.fix.how === 'keep' ? '已' : '') + fixTxt(lt.fix)) + '</div>' : '') + '</div>' +
       '<div class="acts">' + (cur && cur.kind === 'L' ? '<button type="button" class="btn tint sm" data-d="words" data-open data-w data-fk="d:words">这一周的词单（换词）</button>' : '') +
@@ -363,6 +369,15 @@ const Adm = (() => {
       (has37() ? '<section id="detTypes" class="box"><div class="dc-h"><h3>各题型正确率</h3><small>正式测验、刷题分开看</small></div><div class="small muted">和学生「测验」页看到的一样</div><div id="tstat" class="muted">正在读取……</div></section>' : '') + '</div>' +
       '<section id="detWeeks" class="box">' + weeksHTML(s, d) + '</section>' +
       '<div class="d2"><section id="detWrong" class="box">' + wrongHTML(d) + '</section><div class="folds">' + foldsHTML(s, d) + '</div></div></div>';
+  }
+  // 第 41 步：右栏一行「拓展例句：开 / 关」（这个学生自己的开关；全站开关在「设置」里，关着时这里开了也用不了）。数据库还没到第 41 步时不画
+  function exRowHTML(s) {
+    if (!has41() || typeof s.ex_on !== 'boolean') return '';
+    const gOff = !(D.global && D.global.exOn);
+    return '<div class="dh-ex"><span>拓展例句：</span><span class="seg sm exsw" role="group" aria-label="这个学生的拓展例句">' +
+      '<button type="button" data-d="exon" data-on="1" data-w aria-pressed="' + s.ex_on + '" data-fk="d:exon1">开</button>' +
+      '<button type="button" data-d="exon" data-on="0" data-w aria-pressed="' + !s.ex_on + '" data-fk="d:exon0">关</button></span>' +
+      (s.self_reg && !s.ex_on ? '<small>自己注册的学生默认关着</small>' : '') + (gOff ? '<small>全站的拓展例句现在关着（在「设置」里）</small>' : '') + '</div>';
   }
   // 「X 要处理的」：最近一次没及格（放行／维持原量／调整新词量）和换方案申请。按钮上绑定画出来时的卷（data-tid、分数、名字），点了以后照绑定的核对
   function todoHTML(s, R) {
@@ -527,7 +542,7 @@ const Adm = (() => {
     const sb = $('staleBar'); if (sb) sb.hidden = !listStale;
     const off = wOff();
     document.querySelectorAll('#stuPane [data-w]').forEach(b => { b.disabled = off || b.hasAttribute('data-wd'); });
-    document.querySelectorAll('[data-a="add"]').forEach(b => { b.disabled = listStale; });
+    document.querySelectorAll('[data-a="add"], [data-a="regsw"]').forEach(b => { b.disabled = listStale; });   // 第 41 步：注册开关和「加学生」一样
     if (tab === 'cfg') {
       ['copyTpl', 'renTpl'].forEach(id => { const b = $(id); if (b) b.disabled = listStale; });
       document.querySelectorAll('main [data-rq]').forEach(b => { b.disabled = listStale; });
@@ -716,7 +731,8 @@ const Adm = (() => {
     try { if (o.after) o.after(st, L); } catch (e) { console.error(e); }
     lockOff();
     let opened = null;
-    if (st === 'ok' && o.open) opened = o.open(L);
+    // 第 41 步第 5 版：结果不明、但重新读取时确认已经做成了（L.unkKey：专属链接窗里改指定文字、换随机链接读回的新钥匙）：也在写锁遮罩撤掉以后重开
+    if ((st === 'ok' || (st === 'unk' && L.unkKey)) && o.open) opened = o.open(L);
     if (!opened) restoreFocus(L);
     let m = st === 'ok' ? (o.okMsg ? o.okMsg(L) : '') : st === 'rej' ? '没有做：' + (o.whoT ? o.whoT + '——' : '') + L.er.message
       : st === 'unk' ? L.unkMsg || '不确定有没有' + (o.verb || '做') + '：请看看现在的情况，不要重复提交' : st === 'reload' ? (o.okMsg ? o.okMsg(L) : '已重新读取') : '';
@@ -772,13 +788,79 @@ const Adm = (() => {
     });
     setTimeout(() => m.querySelector('#an').focus(), 50);
   }
+  // 第 41 步：「专属链接」窗里收齐：链接（路径样式 站点根/专属文字）和复制、现在的专属文字、「改成指定文字」、「换随机链接」。两个写都走写锁（check、unkRead）
   function linkModal(sid, key, isNew, nm) {
-    const s = stuOf(sid), url = siteBase() + '?k=' + key;
-    const m = modal('<h2>' + esc(nm || (s ? s.name : '')) + '（' + esc(idTag(sid, 8)) + '）的专属链接</h2><div class="muted">' + (isNew ? '学生已加好。' : '') + '把这个链接发给学生（微信、LINE 都可以），学生点开就能学。不要发到群里，谁拿到链接谁就能用。</div>' +
-      '<div class="copyrow"><input readonly value="' + esc(url) + '" id="lk"><button class="gbtn" id="lkc">复制</button></div><button class="btn" data-close>好的</button>');
+    const s = stuOf(sid), url = stuLink(key), rnd = /^[0-9a-f]{64}$/.test(key), name = nm || (s ? s.name : '');
+    const m = modal('<h2>' + esc(name) + '（' + esc(idTag(sid, 8)) + '）的专属链接</h2><div class="muted">' + (isNew ? '学生已加好。' : '') + '把这个链接发给学生（微信、LINE 都可以），学生点开就能学。不要发到群里，谁拿到链接谁就能用。</div>' +
+      '<div class="copyrow"><input readonly value="' + esc(url) + '" id="lk" aria-label="专属链接"><button class="gbtn" id="lkc">复制</button></div>' +
+      '<div class="lkcur"><span class="muted">现在的专属文字：</span><b id="lkcur">' + (rnd ? '随机文字（64 位）' : esc(key)) + '</b></div>' +
+      (has41() ? '<details class="lkset"><summary>改成指定文字</summary><form class="form" id="lkf" novalidate><label for="lkn">新的专属文字（学生以后用它进入；旧链接马上失效）</label>' +
+        '<input id="lkn" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" data-op="setkey"><ul class="krules" id="lkr" aria-label="专属文字的规则"></ul><div class="kprev" id="lkp"></div>' +
+        '<div class="row"><button class="btn main sm" id="lks">改成这个</button></div></form></details>' : '') +
+      '<div class="muted lkfr">怀疑链接被别人拿到了：<button type="button" class="link" id="lkfresh">换随机链接</button>（旧链接马上失效）</div>' +
+      '<button class="btn" data-close>好的</button>');
     m.dataset.sid = sid;
-    m.querySelector('#lkc').addEventListener('click', () => copyText(url, m.querySelector('#lk')));
+    m.querySelector('#lkc').addEventListener('click', () => copyText(keyCopyText(key), m.querySelector('#lk')));
+    // 第 5 版：结果不明、重新读取时确认已经换好（L.unkKey）：写锁遮罩撤掉以后（finishLock 里调 open）用读回的新钥匙重开这个窗；
+    //   先把焦点放到右栏「专属链接」按钮上，新窗关掉以后焦点回到那里
+    const reopen = k => { const lb = document.querySelector('#stuPane [data-d="link"]'); if (lb && lb.isConnected) try { lb.focus({ preventScroll: true }); } catch (e) {} return linkModal(sid, k); };
+    const f = m.querySelector('#lkf');
+    if (f) {
+      const inp = m.querySelector('#lkn'), paint = () => keyHint(m.querySelector('#lkr'), m.querySelector('#lkp'), inp.value, name);
+      inp.addEventListener('input', paint); paint();
+      f.addEventListener('submit', e => {
+        e.preventDefault(); if (writing) return;
+        const r0 = paint();
+        if (r0.v === key) { toast('现在用的就是这个'); return; }
+        if (r0.bad) { toast(r0.bad); inp.focus(); return; }
+        const nm0 = who(sid);
+        lockRun({ trig: m.querySelector('#lks'), modal: m, verb: '改专属链接', whoT: nm0, det: true,
+          write: () => rpc('adm_stu_op', { sid, act: 'setkey', a: { k: inp.value } }, T20()),
+          check: r => !!r && r.ok === true && typeof r.key === 'string' && !!r.key,
+          // 第 4 版：回复丢了、读回来确认已经改好（L.unkKey）：关掉旧窗，用读回的新钥匙重开（地址、显示的文字、「复制」都是新的）；第 5 版：重开挪到写锁遮罩撤掉以后
+          after: (st, L) => { if (st === 'ok' || (st === 'unk' && L && L.unkKey)) m.close(); },
+          open: L => L.st === 'unk' ? reopen(L.unkKey) : linkModal(sid, L.r.key),
+          okMsg: L => L.r && L.r.same ? '现在用的就是这个：' + nm0 : '已改成指定的文字，旧链接不能用了：' + nm0,
+          unkRead: async L => {
+            try { const k2 = await rpc('adm_student_key', { sid, fresh: false }, { str: true, timeout: ADM_TIMEOUT }); if (k2 === r0.v) { L.unkKey = k2; return '已经改好了（读回来看到的）：' + nm0 + '；窗里已经换成新的链接'; } return '没有改成（读回来看到的还是原来的专属文字）：' + nm0; }
+            catch (er) { return '不确定有没有改：请点「专属链接」看看现在的，不要重复改'; } } });
+      });
+    }
+    const fb = m.querySelector('#lkfresh');
+    fb.addEventListener('click', () => {
+      if (writing) return;
+      if (!fb.dataset.sure) { fb.dataset.sure = '1'; fb.textContent = '确定换？再点一次'; return; }
+      const nm0 = who(sid);
+      lockRun({ trig: fb, modal: m, verb: '换新链接', whoT: nm0, det: true,
+        write: () => rpc('adm_student_key', { sid, fresh: true }, { str: true, timeout: ADM_TIMEOUT }),
+        check: r => typeof r === 'string' && !!r && r !== key,
+        after: (st, L) => { if (st === 'ok' || (st === 'unk' && L && L.unkKey)) m.close(); else if (m.isConnected) { delete fb.dataset.sure; fb.textContent = '换随机链接'; } },
+        open: L => L.st === 'unk' ? reopen(L.unkKey) : linkModal(sid, L.r),
+        okMsg: () => '已换新链接，旧的不能用了：' + nm0,
+        unkRead: async L => {   // 第 5 版：读回确认已经换了：记下新钥匙，用它重开这个窗（和改指定文字一样）
+          try { const k2 = await rpc('adm_student_key', { sid, fresh: false }, { str: true, timeout: ADM_TIMEOUT }); if (k2 !== key) { L.unkKey = k2; return '已经换了（读回来看到的是新的链接）：' + nm0 + '；窗里已经换成新的链接'; } return '没有换（读回来看到的还是原来的链接）：' + nm0; }
+          catch (er) { return '可能已经换了新链接；请关掉这个窗，再点「专属链接」看现在有效的，不要重复换'; } } });
+    });
     return m;
+  }
+  // 第 41 步：这个学生的拓展例句开关、首页的「自己注册」开关（都走写锁；写完重读名单和详情）
+  function exonWrite(b) {
+    const sid = sel, s = stuOf(sid), on = b.dataset.on === '1'; if (!s || writing || s.ex_on === on) return;
+    const nm0 = who(sid);
+    lockRun({ trig: b, verb: on ? '打开拓展例句' : '关掉拓展例句', whoT: nm0, det: true,
+      write: () => rpc('adm_stu_op', { sid, act: 'exon', a: { on } }, T20()),
+      check: r => !!r && r.ok === true && r.ex_on === on,
+      okMsg: () => (on ? '已打开拓展例句：' : '已关掉拓展例句：') + nm0,
+      unkRead: () => { const x = stuOf(sid); return x && x.ex_on === on ? '已经' + (on ? '打开' : '关掉') + '了（读回来看到的）：' + nm0 : '没有' + (on ? '打开' : '关掉') + '（读回来看到的还是原来的）：' + nm0; } });
+  }
+  function regWrite(b) {
+    if (writing || listStale || !has41()) return;
+    const on = !D.regOn;
+    lockRun({ trig: b, verb: on ? '打开自己注册' : '关掉自己注册', det: true,
+      write: () => rpc('adm_reg', { v: on }, T20()),
+      check: r => !!r && r.ok === true && r.regOn === on,
+      okMsg: () => on ? '已打开：学生可以在首页自己注册' : '已关掉：首页不再开放注册（已经注册的学生照常能用）',
+      unkRead: () => D.regOn === on ? '已经' + (on ? '打开' : '关掉') + '了（读回来看到的）' : '没有改（读回来看到的还是' + (D.regOn ? '开着' : '关着') + '）' });
   }
   async function paneAct(b) {
     const d = b.dataset.d, sid = sel, s = stuOf(sid); if (!s || !PANE || !PANE.d) return;
@@ -787,6 +869,7 @@ const Adm = (() => {
     if (d === 'words') { wordsModal(sid, b); return; }
     if (d === 'pass') { passFlow(b, 'week'); return; }
     if (d === 'extend' || d === 'refill' || d === 'cut') { actWrite(b, d); return; }
+    if (d === 'exon') { exonWrite(b); return; }   // 第 41 步
     if (d === 'link') {
       const o = await openRead(b, () => rpc('adm_student_key', { sid, fresh: false }, { str: true, timeout: ADM_TIMEOUT }));
       if (!o) return; if (o.err) { fail(o.err); return; }
@@ -2131,6 +2214,7 @@ const Adm = (() => {
       if (t.closest('[data-a="sfall"]')) { stuFilter = 'all'; stuQ = ''; const q = $('stuQ'); if (q) q.value = ''; onFilterChange(); return; }
       if (t.closest('[data-a="back"]')) { backToList(); return; }
       if (t.closest('[data-a="add"]')) { addModal(); return; }
+      const rsw = t.closest('[data-a="regsw"]'); if (rsw) { regWrite(rsw); return; }   // 第 41 步：首页「自己注册」开关
       const st = t.closest('[data-stu]'); if (st) { selectStu(st.dataset.stu); return; }
       const P = $('stuPane');
       if (P && P.contains(t)) {

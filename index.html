@@ -2,6 +2,30 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script>
+// 第 41 步：专属链接 /专属文字 的中转（找不到文件时 404.html 把 /xxx 转成 /?go=xxx）。只认根路径（/、/index.html）上的 go 这一个参数（第一个）：
+// 解得开、只有一段（不含「/」「\」「.」）才把地址栏改回 '/' + 编码后的这一段；其余参数原样、按原来的顺序留着，锚点照旧；不会出现「//」或结尾的「/」。
+// go 不对就只去掉 go（地址栏回到首页），并记下 GO_BAD（首页说「这个链接不对」）。app.js 的 keyOfUrl 是同一套规则（首页粘贴链接也用它）
+var GO_BAD = false;
+(function () {
+  try {
+    var s = location.search;
+    if (location.pathname !== '/' && location.pathname !== '/index.html') return;
+    if (!/[?&]go(=|&|$)/.test(s)) return;
+    var parts = s.slice(1).split('&'), go = null, rest = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (/^go(=|$)/.test(p)) { if (go === null) go = p.slice(3); continue; }
+      if (p !== '') rest.push(p);
+    }
+    var seg = '';
+    try { seg = decodeURIComponent(go || ''); } catch (e) { seg = ''; }
+    var ok = seg !== '' && seg.indexOf('/') < 0 && seg.indexOf('\\') < 0 && seg.indexOf('.') < 0;
+    if (!ok) GO_BAD = true;
+    history.replaceState(history.state, '', (ok ? '/' + encodeURIComponent(seg) : '/') + (rest.length ? '?' + rest.join('&') : '') + location.hash);
+  } catch (e) {}
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
@@ -15,15 +39,15 @@ try {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@600&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="style.css?v=20261130b">
+<link rel="stylesheet" href="/style.css?v=20261201a">
 </head>
 <body>
 <div id="app"><div class="wrap boot">正在打开……</div></div>
 <footer class="credit">词表：以 Jonathan Waller 整理的 JLPT 词表（tanos.co.uk，CC BY）为底本，本站做了删改和补充｜读音由 Google Cloud Text-to-Speech 生成</footer>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="app.js?v=20261130b"></script>
-<script src="student.js?v=20261130b"></script>
-<script src="admin.js?v=20261130b"></script>
+<script src="/app.js?v=20261201a"></script>
+<script src="/student.js?v=20261201a"></script>
+<script src="/admin.js?v=20261201a"></script>
 <script>boot();</script>
 </body>
 </html>

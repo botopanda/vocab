@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>单词学习</title>
+<script>
+// GitHub Pages 找不到文件时给的页面（状态码 404）。只处理「一段、不带点」的地址：/sakura2026、/sakura2026/ ——
+// 转到 /?go=<这一段>（原来的其他参数接在后面、锚点照旧），首页再把地址栏改回 /sakura2026 打开学生页。
+// 多段（/a/b）、带点（缺的读音文件 /audio/ja/x.mp3 等）、解码不了的：不转，照常显示下面的「页面不存在」
+(function () {
+  try {
+    var m = /^\/([^\/]+)\/?$/.exec(location.pathname);
+    if (!m || m[1].indexOf('.') >= 0) return;
+    var seg = decodeURIComponent(m[1]);
+    if (!seg || seg.indexOf('/') >= 0 || seg.indexOf('\\') >= 0 || seg.indexOf('.') >= 0) return;
+    var rest = location.search.slice(1).split('&').filter(function (p) { return p !== '' && !/^go(=|$)/.test(p); });
+    document.documentElement.className = 'go';
+    location.replace('/?go=' + encodeURIComponent(seg) + (rest.length ? '&' + rest.join('&') : '') + location.hash);
+  } catch (e) { document.documentElement.className = ''; }
+})();
+</script>
+<style>
+html { color-scheme: light dark; }
+body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; text-align: center;
+  font: 16px/1.7 -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif; background: #F4F6FA; color: #1D2433; }
+h1 { font-size: 20px; margin: 0 0 8px; }
+a { color: #2C4A7A; font-weight: 700; }
+.go .nf { visibility: hidden; }
+@media (prefers-color-scheme: dark) { body { background: #14181F; color: #E8ECF3; } a { color: #8FB4F0; } }
+</style>
+</head>
+<body>
+<div class="nf">
+<h1>页面不存在</h1>
+<p>这个地址打不开（可能打错了，或者文件已经没有了）。</p>
+<p><a href="/">回首页</a></p>
+</div>
+</body>
+</html>
