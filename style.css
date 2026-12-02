@@ -3,7 +3,7 @@
    另加 --ink3（第三级字色）、--fill／--fill2（半透明填充）、--okbtn（评分「会了」按钮）、--tab（底栏实色）、--side（电脑左栏）、--dot（点格纸的点）、
    --red／--green／--orange（鲜艳的提示色）、--trap／--trap-d（中日同形词黄框）。
    默认晴空蓝：没选过配色（html 上没有 data-theme：没存过、存的值不对、浏览器不让读存储）一律用晴空蓝；不再跟着系统深色模式自动变深色。
-   字体：屏幕上用系统字体优先（苹方 / SF / ヒラギノ / 微软雅黑 / Noto）；index.html 里原来的网页字体链接留着（打印预览排版、量高度要用），打印页的字体另有一套，不动 */
+   字体：屏幕上用系统字体优先（苹方 / SF / ヒラギノ / 微软雅黑 / Noto）；12-01 起 index.html 不再加载谷歌的网页字体（连不上时会一直白屏）；打印的纸面也只用设备自带的字体（见 app.js 的 PRT_CSS） */
 :root,
 html[data-theme="sky"] {
   --bg: #F2F4F8;
@@ -13,18 +13,18 @@ html[data-theme="sky"] {
   --fill2: rgba(118, 118, 128, 0.07);
   --ink: #1C1C1E;
   --muted: #5F6673;
-  --ink3: #7F8794;
+  --ink3: #646C79;   /* 12-01（D1）：最淡的灰字加深（原 #7F8794，对比度 3.2～3.6；现在四种底色上都过 4.5） */
   --line: rgba(60, 60, 67, 0.2);
-  --ai: #007AFF;
+  --ai: #0068DA;   /* 12-01（D1）：主色压深一点（原 #007AFF：主按钮白字、白底上的蓝字只有 4.0；现在 5.3） */
   --ai-soft: rgba(0, 122, 255, 0.12);
-  --ai-d: #0062CC;
+  --ai-d: #0052B0;
   --ai-border: rgba(0, 122, 255, 0.4);
   --on-ai: #FFFFFF;
   --hl: rgba(0, 122, 255, 0.13);
-  --warn: #B45F00;
+  --warn: #9A5200;   /* 12-01（D1）：原 #B45F00 */
   --warn-bg: rgba(255, 149, 0, 0.15);
   --warn-line: rgba(255, 149, 0, 0.4);
-  --ok: #1E8E3E;
+  --ok: #177A33;   /* 12-01（D1）：原 #1E8E3E（浅绿底上 3.6） */
   --ok-bg: rgba(52, 199, 89, 0.15);
   --on-ok: #FFFFFF;
   --okbtn: #1E8E4C;
@@ -38,6 +38,8 @@ html[data-theme="sky"] {
   --red: #FF3B30;
   --green: #34C759;
   --orange: #FF9500;
+  --green-t: #177A33;    /* 12-01（D1）：白底上当「字」用的绿、橙（大数字）；--green、--orange 照旧给图标、进度用 */
+  --orange-t: #B45F00;
   --trap: #FFF6E0;
   --trap-d: #A35400;
   --sh-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -57,7 +59,7 @@ html[data-theme="bamboo"] {
   --fill2: rgba(60, 100, 80, 0.06);
   --ink: #16231C;
   --muted: #55665D;
-  --ink3: #7A8A81;
+  --ink3: #5E6D65;   /* 12-01（D1）：原 #7A8A81 */
   --line: rgba(40, 70, 55, 0.18);
   --ai: #1B7A5A;
   --ai-soft: rgba(27, 122, 90, 0.12);
@@ -65,10 +67,10 @@ html[data-theme="bamboo"] {
   --ai-border: rgba(27, 122, 90, 0.4);
   --on-ai: #FFFFFF;
   --hl: rgba(27, 122, 90, 0.13);
-  --warn: #A85F00;
+  --warn: #8F5100;   /* 12-01（D1）：原 #A85F00 */
   --warn-bg: rgba(240, 140, 0, 0.15);
   --warn-line: rgba(240, 140, 0, 0.4);
-  --ok: #44751A;
+  --ok: #3D6A17;   /* 12-01（D1）：原 #44751A */
   --ok-bg: rgba(94, 158, 34, 0.15);
   --on-ok: #FFFFFF;
   --okbtn: #4A7F1A;
@@ -82,6 +84,8 @@ html[data-theme="bamboo"] {
   --red: #E5484D;
   --green: #5E9E22;
   --orange: #F08C00;
+  --green-t: #3D6A17;
+  --orange-t: #A85F00;
   --trap: #FFF4DC;
   --trap-d: #995000;
   color-scheme: light;
@@ -95,7 +99,7 @@ html[data-theme="paper"] {
   --fill2: rgba(120, 95, 60, 0.06);
   --ink: #26201A;
   --muted: #665B4F;
-  --ink3: #8C8172;
+  --ink3: #716658;   /* 12-01（D1）：原 #8C8172 */
   --line: rgba(90, 70, 40, 0.18);
   --ai: #B45309;
   --ai-soft: rgba(180, 83, 9, 0.12);
@@ -103,7 +107,7 @@ html[data-theme="paper"] {
   --ai-border: rgba(180, 83, 9, 0.4);
   --on-ai: #FFFFFF;
   --hl: rgba(180, 83, 9, 0.13);
-  --warn: #9C5C00;
+  --warn: #8A5100;   /* 12-01（D1）：原 #9C5C00 */
   --warn-bg: rgba(224, 134, 0, 0.15);
   --warn-line: rgba(224, 134, 0, 0.4);
   --ok: #257042;
@@ -120,6 +124,8 @@ html[data-theme="paper"] {
   --red: #D64541;
   --green: #3A9D5D;
   --orange: #E08600;
+  --green-t: #257042;
+  --orange-t: #9C5C00;
   --trap: #FFF1D6;
   --trap-d: #924C00;
   color-scheme: light;
@@ -158,6 +164,8 @@ html[data-theme="night"] {
   --red: #FF6B60;
   --green: #3DD07A;
   --orange: #FFA53A;
+  --green-t: #3DD07A;    /* 静夜深不动：和 --green、--orange 一样 */
+  --orange-t: #FFA53A;
   --trap: #33291A;
   --trap-d: #F2C27A;
   --sh-sm: none;
@@ -1789,7 +1797,7 @@ div.fl1 { cursor: default; margin-bottom: 0; }
   #app[data-role="stu"] > header.top .hdr-right > .chip { justify-self: end; }
   #app[data-role="stu"] > header.top .brand .brand-mark { display: inline-flex; grid-area: av; width: 38px; height: 38px; font-size: 15.5px; margin-right: 2px; }
   #app[data-role="stu"] > header.top .brand b { font-size: 16.5px; line-height: 1.3; }
-  #app[data-role="stu"] > header.top .brand span { color: var(--muted); }
+  #app[data-role="stu"] > header.top .brand .brand-txt span { color: var(--muted); }   /* 12-01（A12）：只管名字下面那一行；以前连头像圆里的字也染灰了 */
   #app[data-role="stu"] > header.top .hdate { display: none; }
   #app[data-role="stu"] > header.top .hdr-right > .chip { padding: 3px 9px 3px 7px; font-size: 12.5px; }
   #app[data-role="stu"] > header.top .th-picker { padding: 4px 7px; }
@@ -1843,6 +1851,7 @@ div.fl1 { cursor: default; margin-bottom: 0; }
 .tdh span { color: var(--muted); font-size: 15px; font-weight: 600; }
 .exam-pin { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: var(--warn-bg); color: var(--ink); font-size: 14px; }
 .exam-pin .btn { padding: 8px 16px; }
+.exam-pin .gtxt { flex: 1 1 240px; min-width: 0; }   /* 12-02（第 2 版）：宽限提示的文字包成一个整体，和按钮两块排 */
 .hero { padding: 16px; gap: 12px; }
 .hero-top { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .hero-top.msg { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -2215,3 +2224,77 @@ table.wkt tr.cur td { background: var(--fill2); }
 .dh-ex { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .dh-ex .seg button { font-size: 13px; padding: 4px 12px; }
 .dh-ex small { font-size: 12px; color: var(--ink3); }
+
+/* ══════════════════════════════════════════════════════════════
+   12-01 全面检查第一批（配合 v=20261201b）：放在最后，盖掉前面同名的规则
+   D1 灰字加深、小字提到 12px；D8 手机上常点的按钮够大；另有 A11、A12、D5、B1、B4 新加的几样的样子
+   ══════════════════════════════════════════════════════════════ */
+/* D1：例句里标出来的那个词（浅底上的主色字只有 3.0～3.9）改用深一档的主色 */
+mark { color: var(--ai-d); }
+.qs mark, .rvo mark, .opt mark { color: inherit; }
+/* D1：白底上的大数字（今天页「要复习」、「我的」页三个数）用深一档的绿、橙 */
+.tn.c-g b { color: var(--green-t); }
+.stats3 .cg { color: var(--green-t); }
+.stats3 .co { color: var(--orange-t); }
+/* D1：评分按钮下面的小字不再半透明，11 → 12px */
+.rate-btn .rate-sub { font-size: 12px; opacity: 1; }
+/* D1：学生会读到的 11、11.5px 小字提到 12px（题目里的键位角标、页签上的红点数字这类角标不动） */
+.wc .chip, .credit, .dords .dord small, .wl37 .ck small, .wfr .lab small, .lqsrc .ck small, .prtinfo small, .tyfew, .calf { font-size: 12px; }
+.rw > span, .rw i { font-size: 12px; }
+.lab small { font-size: 12px; }   /* 小标题后面的说明（「拓展例句 点了才生成…」原来只有 10px） */
+/* D1：注音（字上面的假名）是标注，不提到 12px（会把例句的行距撑乱），只保证不小于 9.5px（原来小提示里只有 7.3px） */
+ruby rt { font-size: max(0.52em, 9.5px); }
+.qs rt, .opt rt, .rvo rt { font-size: max(0.5em, 9.5px); }
+.pg ruby rt { font-size: .55em; }   /* 打印的纸面照旧 */
+@media (max-width: 959px) {
+  /* D1：手机底栏的字 10.5 → 11.5px */
+  #app[data-role="stu"] > header.top .nav-main button { font-size: 11.5px; }
+  /* D8：配色圆点样子不变（18px），可点的范围从 32 放大到 36×36，相邻的不重叠（圆点中心相距 36） */
+  .th-picker { gap: 18px; padding: 4px 11px; }
+  .thdot::after { inset: -11px; }
+  #app[data-role="stu"] > header.top .th-picker { padding: 4px 11px; }
+}
+@media (max-width: 350px) {
+  #app[data-role="stu"] > header.top .nav-main button { font-size: 11px; }
+  .th-picker { gap: 14px; padding: 4px 9px; }
+  .thdot::after { inset: -9px; }
+  #app[data-role="stu"] > header.top .th-picker { padding: 4px 9px; }
+}
+@media (min-width: 960px) { .th-picker { gap: 9px; padding: 4px 8px; } }   /* 电脑上圆点之间也拉开一点（鼠标点，圆点中心相距 27） */
+/* D8：今天页「开始」「去测验」「接着往后练」「任务明细」这些按钮高度不小于 44 */
+.steps .sb .btn { min-height: 44px; min-width: 72px; padding-block: 8px; }
+.hf-b .btn { min-height: 44px; }
+.exam-pin .btn { min-height: 44px; }
+/* D8：卡片背面的喇叭 44×44（原 40、例句旁 38），「慢」40 高、可点的范围 44（上下各多 2） */
+.say { width: 44px; height: 44px; }
+.ex .say:not(.slow) { width: 44px; height: 44px; }
+.say.slow { position: relative; height: 40px; min-width: 48px; }
+.say.slow::after { content: ""; position: absolute; inset: -2px 0; }
+
+/* D1（Antigravity 第 3 条）：静夜深里老师名单选中的那一行不再整块亮蓝（晃眼、头像白底蓝字看不清）：深蓝底＋左边一条亮蓝 */
+html[data-theme="night"] .srow[aria-current="true"] { background: #1E3A5F; color: #E7EBF2; box-shadow: inset 3px 0 0 var(--ai); }
+html[data-theme="night"] .srow[aria-current="true"] .stk { background: rgba(255, 255, 255, 0.14); color: #E7EBF2; }
+html[data-theme="night"] .srow[aria-current="true"] .sub, html[data-theme="night"] .srow[aria-current="true"] .sl2 { color: #E7EBF2; opacity: 0.86; }
+html[data-theme="night"] .srow[aria-current="true"] .mini { background: rgba(255, 255, 255, 0.2); }
+html[data-theme="night"] .srow[aria-current="true"] .mini i { background: var(--ai); }
+html[data-theme="night"] .srow[aria-current="true"] .sfl svg { color: var(--orange); }
+html[data-theme="night"] .srow[aria-current="true"] .av { background: linear-gradient(160deg, color-mix(in srgb, var(--av) 55%, #fff), var(--av)); color: #fff; }
+
+/* D5：没及格时的那几句（差几题、及格线、接下来会怎样） */
+.failn { font-size: 14px; line-height: 1.65; color: var(--ink); background: var(--warn-bg); border-radius: 12px; padding: 10px 12px; }
+.failn b { font-variant-numeric: tabular-nums; }
+/* B1：今天页「本周还剩 X 小时 X 分」 */
+.note.wkleft b { font-variant-numeric: tabular-nums; }
+/* A12：不在学习范围的那几档 */
+.fuji-box.out .fl1 small { color: var(--ink3); }
+/* A11：拓展例句页最上面的状态那一行（横着排，小标不被拉长） */
+.exst { line-height: 2; }
+.exst .chip { display: inline-block; }
+/* B4：老师端「最近 7 天每天发出去的题」 */
+.dd7 { margin-top: 10px; }
+.dd7b { display: flex; gap: 6px; align-items: flex-end; padding-top: 6px; max-width: 420px; }
+.dd7c { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+.dd7c b { font-size: 12.5px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dd7c i { display: block; width: 100%; max-width: 34px; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--ai-soft); }
+.dd7c.hot i { background: var(--orange); }
+.dd7c.hot b { color: var(--warn); }

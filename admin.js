@@ -59,7 +59,10 @@ const Adm = (() => {
   const secFold = (key, def, h2, stat, cls) => '<section class="box' + (cls ? ' ' + cls : '') + '"><details class="fold sec"' + foldAttr(key, def) + '><summary>' + h2 + '<span class="fst">' + (stat || '') + '</span></summary>';
   const foldHTML = (key, def, title, stat, body, id) => '<details class="fold"' + (id ? ' id="' + id + '"' : '') + foldAttr(key, def) + '><summary><span class="ftl">' + title + '</span>' + (stat ? '<span class="fst">' + stat + '</span>' : '') + '</summary><div class="fbd">' + body + '</div></details>';
 
-  function fix() { D.global = Object.assign({ srsOn: true, srsN: 20, order: 'mix', instant: true, whyT: clone(DEF_WHY) }, D.global || {}); D.plans = D.plans || []; D.reqs = Array.isArray(D.reqs) ? D.reqs : []; D.students = D.students || []; D.logs = D.logs || []; D.counts = D.counts || {}; if (!D.plans.some(p => p.key === tplKey)) tplKey = D.plans.length ? D.plans[0].key : null; if (copied && D.plans.some(p => p.key === copied)) copied = null; }
+  function fix() { D.global = Object.assign({ srsOn: true, srsN: 20, order: 'mix', instant: true, whyT: clone(DEF_WHY) }, D.global || {}); D.plans = D.plans || []; D.reqs = Array.isArray(D.reqs) ? D.reqs : []; D.students = D.students || []; D.logs = D.logs || []; D.counts = D.counts || {}; if (!D.plans.some(p => p.key === tplKey)) tplKey = D.plans.length ? D.plans[0].key : null; if (copied && D.plans.some(p => p.key === copied)) copied = null;
+    // 12-01（A11）：设置页「单个学生」选着的学生已经不在名单上（在别的页签时被删了）：不留着这个失效的人（不然回到设置页是一张空表单、什么都点不动）——
+    //   清掉，回设置页时照「还没选过」处理（scopeBar 选名单上的第一个）。正在设置页时由 reread 先处理并提示（那里已经清过，走不到这里）
+    if (stuKey && !D.students.some(s => s.id === stuKey)) { stuKey = null; if (scope === 'stu') draft = null; } }
   function start(d) {
     $('app').dataset.role = 'adm';
     if (!okLoad(d)) { bootErr('回复的格式不对'); return; }   // 第 3 版规则 B：首次打开和重读共用同一个名单校验（缺 students 不当成「还没有学生」）
@@ -167,11 +170,17 @@ const Adm = (() => {
   }
   function rowHTML(s, dup) {
     const w = s.week, rq = D.reqs.some(r => r.sid === s.id), bar = !!(w && w.cur && w.kind === 'L' && num(w.n) > 0);
-    const wk = w ? '第 ' + num(w.no) + ' 周' + (w.kind === 'R' ? '（回顾）' : '') + (w.cur ? '' : '（已到期）') : md(s.start) + ' 开始';
+    // 第 2 版（B1）：这一周已经到点、可截止前开考的卷还在交卷宽限里（学生还能交卷）：不写「已到期」，写「交卷宽限中 · 最晚几点」（这台设备的当地时间）；
+    //   宽限过了（名单是之前读的、现在已经过了最晚时刻也算）照旧写「已到期」。week.grace／gend 数据库第 42 步起才给，没给就照旧
+    const ge = w && w.grace && w.gend ? Date.parse(w.gend) : NaN, gr = Number.isFinite(ge) && Date.now() < ge;
+    const wk = w ? '第 ' + num(w.no) + ' 周' + (w.kind === 'R' ? '（回顾）' : '') + (w.cur ? '' : gr ? '（交卷宽限中 · 最晚 ' + hm(new Date(ge)) + '）' : '（已到期）') : md(s.start) + ' 开始';
     return '<div class="srow" data-stu="' + esc(s.id) + '" role="button" tabindex="0"' + (s.id === sel ? ' aria-current="true"' : '') + '>' + avHTML(s) +
       '<div class="mid"><div class="nm"><b>' + esc(s.name) + '</b>' + (failOpen(s) ? '<span class="stk bad" data-mk="fail">没及格</span>' : '') + (rq ? '<span class="stk warn" data-mk="req">申请中</span>' : '') +
       (s.active ? '' : '<span class="stk off" data-mk="off">已停用</span>') + (s.grp ? '<span class="stk grp">' + esc(s.grp) + '</span>' : '') +
-      (s.self_reg ? '<span class="stk ' + (s.ex_on ? 'sreg' : 'warn') + '" data-mk="sreg">' + (s.ex_on ? '自己注册' : '自己注册·例句未开') + '</span>' : '') + '</div>' +   // 第 41 步：自己注册的只贴一个小标
+      (s.self_reg ? '<span class="stk ' + (s.ex_on ? 'sreg' : 'warn') + '" data-mk="sreg">' + (s.ex_on ? '自己注册' : '自己注册·例句未开') + '</span>' : '') +   // 第 41 步：自己注册的只贴一个小标
+      // 12-01（数据库第 42 步起才有这两样；都不算「待处理」）：A11 上一周开了考没交卷（过期了、没有成绩）；B4 今天或昨天刷题发出去的题数到了提醒线
+      (s.lost && s.lost.name ? '<span class="stk warn" data-mk="lost" title="' + esc(s.lost.name) + '开了考没交卷，已经过期，没有成绩">过期没交卷</span>' : '') +
+      (s.dhot && num(s.dhot.n) ? '<span class="stk warn" data-mk="dhot">刷题多 · ' + (s.dhot.d === 'y' ? '昨天' : '今天') + ' ' + num(s.dhot.n) + ' 题</span>' : '') + '</div>' +
       '<div class="sub">' + (bar ? '<span class="mini" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(num(w.done) * 100 / num(w.n))) + '%"></i></span><span class="num">' + num(w.done) + '/' + num(w.n) + '</span>' : '') +
       (num(s.streak) > 0 ? '<span class="sfl"><span class="sr-only">连续打卡 </span>' + FLAME + num(s.streak) + ' 天</span>' : '<span>暂无连续打卡</span>') + '</div>' +
       '<div class="sl2">' + esc(wk) + (s.next_cut != null ? ' · 下周新词 ' + num(s.next_cut) + ' 个' : '') + (s.self_reg && s.created ? ' · ' + md(s.created) + '注册' : '') + (dup ? ' · <span class="num">' + esc(idTag(s.id, 4)) + '</span>' : '') + '</div></div></div>';
@@ -448,16 +457,17 @@ const Adm = (() => {
     if (cur.kind === 'R') return head + '<div class="kv">' + kv('这一周', '回顾周') + kv('带回的错词', num(w.carry) + ' 个') + kv('本周测验', tl) + tail + '</div>';
     const n = num(w.n, num(cur.n)), cy = num(w.carry), ex = num(w.extra);
     return head + '<div class="wkbox">' + ringA('练过', num(cur.done), num(cur.n)) + '<div class="kv">' +
-      kv('本周词单', n + ' 个') + kv('其中', '新词 ' + Math.max(0, n - cy - ex) + (cy ? ' · 上周错词 ' + cy : '') + (ex ? ' · 追加 ' + ex : '')) + kv('本周测验', tl) + tail + '</div></div>';
+      kv('本周词单', n + ' 个') + kv('其中', '新词 ' + Math.max(0, n - cy - ex) + (cy ? ' · 上周带来 ' + cy : '') + (ex ? ' · 追加 ' + ex : '')) + kv('本周测验', tl) + tail + '</div></div>';
   }
   const sdt = x => { const t = new Date(String(x).slice(0, 10) + 'T00:00:00'); return (t.getMonth() + 1) + '/' + t.getDate(); };
   function weeksHTML(s, d) {
     const weeks = Array.isArray(d.weeks) ? d.weeks : [], lt = s.last_test, cur = d.cur;
     const rows = weeks.map(w => {
       const ts = Array.isArray(w.tests) ? w.tests : [], L = w.kind === 'L', isCur = !!cur && cur.id === w.id, end = addDays(String(w.start).slice(0, 10), 7 * (1 + num(w.extended)) - 1);
-      const what = L ? '新词 ' + Math.max(0, num(w.n) - num(w.carry) - num(w.extra)) + (num(w.carry) ? '＋上周错词 ' + num(w.carry) : '') + (num(w.extra) ? '＋追加 ' + num(w.extra) : '') : '回顾' + (num(w.carry) ? '（带回错词 ' + num(w.carry) + '）' : '');
-      const tc = ts.length ? ts.map(x => esc(KN[x.kind] || '测验') + ' ' + (x.done ? num(x.score) + '/' + num(x.total) + '（' + (num(x.total) ? Math.round(num(x.score) * 100 / num(x.total)) : 0) + '%）' : '考到一半')).join('<br>') : isCur ? '还没考' : '没考';
-      const rc = ts.length ? ts.map(x => !x.done ? '<span class="muted">进行中</span>' : x.passed ? '<span class="okc">及格</span>' : x.manual ? '<span class="chip">放行</span>' :
+      const what = L ? '新词 ' + Math.max(0, num(w.n) - num(w.carry) - num(w.extra)) + (num(w.carry) ? '＋上周带来 ' + num(w.carry) : '') + (num(w.extra) ? '＋追加 ' + num(w.extra) : '') : '回顾' + (num(w.carry) ? '（带回错词 ' + num(w.carry) + '）' : '');
+      // 12-01（A11）：已经过去的周里没交的卷（过期了，不能再考、没有成绩）：写「开考了没交卷（已过期）」「没成绩」，不再写「考到一半」「进行中」
+      const tc = ts.length ? ts.map(x => esc(KN[x.kind] || '测验') + ' ' + (x.done ? num(x.score) + '/' + num(x.total) + '（' + (num(x.total) ? Math.round(num(x.score) * 100 / num(x.total)) : 0) + '%）' : isCur ? '考到一半' : '开考了没交卷（已过期）')).join('<br>') : isCur ? '还没考' : '没考';
+      const rc = ts.length ? ts.map(x => !x.done ? '<span class="muted">' + (isCur ? '进行中' : '没成绩') + '</span>' : x.passed ? '<span class="okc">及格</span>' : x.manual ? '<span class="chip">放行</span>' :
         '<span class="badc">没及格</span> <button type="button" class="link" data-tpass="' + esc(x.id) + '" data-open data-w data-tid="' + esc(x.id) + '" data-sc="' + num(x.score) + '" data-tt="' + num(x.total) + '" data-tname="' + esc('第 ' + num(w.no) + ' 周' + (KN[x.kind] || '')) + '" data-fk="week:pass:' + esc(x.id) + '">记为及格</button>').join('<br>')
         : isCur ? '<span class="muted">进行中</span>' : '—';
       return '<tr' + (isCur ? ' class="cur"' : '') + '><td><b>第 ' + num(w.no) + ' 周</b>' + (num(w.extended) ? '<small>（延长）</small>' : '') + '</td><td class="num">' + sdt(w.start) + '～' + sdt(end) + '</td><td>' + what + '</td>' +
@@ -476,8 +486,10 @@ const Adm = (() => {
   // 折叠块：调整这个学生、一个月后抽查、刷题、更多操作（开合照 foldMem 记住的）
   function foldsHTML(s, d) {
     const cur = d.cur, lt = s.last_test, weeks = Array.isArray(d.weeks) ? d.weeks : [];
-    const refill = !!(cur && cur.kind === 'L' && !num(cur.nnew) && !cur.tested), ext8 = !!cur && num(cur.extended) >= 8;
-    const extTxt = cur ? '延长第 ' + num(cur.no) + ' 周 1 周：结束日 ' + md(cur.end) + ' → ' + md(addDays(String(cur.end).slice(0, 10), 7)) + '（马上生效）' + (ext8 ? '；已经延长了 8 次，不能再延长' : '') : (s.active ? '还没开始，不用延长' : '已停用');
+    // 12-01（A7）：停用的学生不延长、不补发（数据库第 42 步起也会拒绝）；「下周新词数」只记下这个数
+    const refill = !!(s.active && cur && cur.kind === 'L' && !num(cur.nnew) && !cur.tested), ext8 = !!cur && num(cur.extended) >= 8;
+    // 12-01（B1）：截止写这台设备当地的时刻（换周按东京零点）
+    const extTxt = !s.active ? '已停用：不能延长（要接着学，先重新启用）' : cur ? '延长第 ' + num(cur.no) + ' 周 1 周：截止 ' + dlTxt(cur.end) + ' → ' + dlTxt(addDays(String(cur.end).slice(0, 10), 7)) + '（马上生效）' + (ext8 ? '；已经延长了 8 次，不能再延长' : '') : '还没开始，不用延长';
     // 按卷放行（决定 16）：只有能确认是哪一场时才能点（这一周最近交的那场＝名单里最近一次交卷），确认不了就灰着并指向「每一周」表
     const cw = cur && weeks.find(w => w.id === cur.id), cx = cw && lt && (cw.tests || []).find(x => x.id === lt.id && x.done);
     let pb;
@@ -486,9 +498,9 @@ const Adm = (() => {
     else if (!cw || !(cw.tests || []).some(x => x.done)) pb = '<button type="button" class="gbtn" data-d="pass" disabled>这一周还没交过测验</button>';
     else pb = '<button type="button" class="gbtn" data-d="pass" disabled>请在上面「每一周」表里按场放行</button>';
     return foldHTML('det.adj', false, '调整这个学生 <small>只对这个学生、马上生效</small>', (refill ? 4 : 3) + ' 项：延长 1 周' + (refill ? '、补发新词' : '') + '、下周新词数、手动放行' + (refill ? ' <span class="chip warn">这一周没有新词</span>' : ''),
-        '<div class="form"><div class="row"><span>' + esc(extTxt) + '</span><button type="button" class="gbtn" data-d="extend" data-w' + (cur && !ext8 ? '' : ' disabled data-wd') + ' data-fk="adj:extend">延长 1 周</button></div>' +
+        '<div class="form"><div class="row"><span>' + esc(extTxt) + '</span><button type="button" class="gbtn" data-d="extend" data-w' + (s.active && cur && !ext8 ? '' : ' disabled data-wd') + ' data-fk="adj:extend">延长 1 周</button></div>' +
         (refill ? '<div class="row"><span>' + (cur.check ? '<b>请核对：</b>旧记录分不清有没有给这个学生设过「下周暂停/减量」，这一周先没自动发词。确认要学的话，补发几个：' : '这一周没有新词（还没开考）。现在补发几个：') + '</span><span class="copyrow"><input id="refv" type="number" min="1" max="500" data-op="refill:' + esc(cur.id) + '" value="' + num(cur.weekly, 100) + '" style="width:80px" aria-label="补发几个新词"><button type="button" class="gbtn" data-d="refill" data-w data-fk="adj:refill">补发新词</button></span></div>' : '') +
-        '<div class="row"><span>设置下周新词数（只改下一个学新词周，遇回顾周顺延；上周的错词照常全部带上；0 ＝ 暂停新词）</span><span class="copyrow"><input id="cutv" type="number" min="0" max="500" data-op="cut" value="' + num(s.next_cut ?? 50, 50) + '" style="width:80px" aria-label="下周新词数"><button type="button" class="gbtn" data-d="cut" data-w data-fk="adj:cut">设好</button></span></div>' +
+        '<div class="row"><span>设置下周新词数（只改下一个学新词周，遇回顾周顺延；上周的错词照常全部带上；0 ＝ 暂停新词）' + (s.active ? '' : '<br><span class="small muted" id="cutOff">已停用：现在只记下这个数，不建周、不发词；重新启用以后的下一个学新词周才用</span>') + '</span><span class="copyrow"><input id="cutv" type="number" min="0" max="500" data-op="cut" value="' + num(s.next_cut ?? 50, 50) + '" style="width:80px" aria-label="下周新词数"><button type="button" class="gbtn" data-d="cut" data-w data-fk="adj:cut">设好</button></span></div>' +
         '<div class="row"><span>把这一周最近交的那场记为及格（原分数保留）；以前的某一场在上面「每一周」表里点「记为及格」</span>' + pb + '</div></div>') +
       (d.chk && typeof d.chk === 'object' ? foldHTML('det.chk', false, '一个月后抽查（试点）', (d.chk.on ? '开着' : '关着') + (num(d.chk.n) ? ' · 抽查了 ' + num(d.chk.n) + ' 个，忘了 ' + num(d.chk.forgot) + ' 个' : ''), chkHTML(d.chk)) : '') +   // 第 39 步
       (has36() ? foldHTML('det.drill', false, '刷题 <small>不算成绩、不进错词本</small>', '<span id="dsum">正在读取……</span>', '<div id="dstat" class="muted">正在读取……</div>') : '') +
@@ -505,6 +517,15 @@ const Adm = (() => {
       '<div class="small muted">复习毕业的词 ' + num(c.grad) + ' 个，到了抽查日子的 ' + num(c.due) + ' 个' + (num(c.inbook) ? ' · 忘了记进错词本的 ' + num(c.inbook) + ' 个' : '') + (c.last ? ' · 最后一次 ' + md(c.last) : '') + ' · ' + set + '</div>' +
       (rc.length ? '<div class="small muted" style="margin-top:6px">最近忘了的词（回到每天复习了）</div><div class="list">' + rc.map(x => '<div class="it"><span><span class="nm" lang="ja">' + esc(x.w) + '</span> <span class="muted" lang="ja">' + esc(x.r && x.r !== x.w ? x.r : '') + '</span></span><span class="sub">' + esc(x.m) + ' · ' + md(x.d) + (x.err ? ' · 进了错词本' : '') + '</span></div>').join('') + '</div>' : '') + '</div>';
   }
+  // 12-01（B4，数据库第 42 步起才有 days）：最近 7 天每天刷题发出去几题（发出去就算，不管答没答；每天上限 500）：7 根小柱子＋数字，今天在最右
+  function drillDays(days) {
+    if (!Array.isArray(days) || !days.length) return '';
+    const mx = Math.max(1, ...days.map(x => num(x.n))), tot = days.reduce((a, x) => a + num(x.n), 0);
+    return '<div class="dd7" id="dd7"><div class="small muted">最近 7 天每天发出去的题（共 ' + tot + ' 题；每个学生每天最多 500 题）</div><div class="dd7b">' + days.map((x, i) => {
+      const n = num(x.n), d = String(x.d || '').slice(5).replace('-', '/').replace(/^0/, '');
+      return '<div class="dd7c' + (n >= 300 ? ' hot' : '') + '" title="' + esc(md(x.d)) + '：' + n + ' 题"><b>' + n + '</b><i style="height:' + Math.round(n * 36 / mx) + 'px"></i><span>' + (i === days.length - 1 ? '今天' : esc(d)) + '</span></div>';
+    }).join('') + '</div></div>';
+  }
   // 刷题统计（第 36 步）：总题数、正确率、最近 7 天／30 天、按题型、刷题常错的词前 20 个（数据在这一轮的 PANE.dr 里）
   function paintDrill() {
     const R = PANE, el = $('dstat'), sm = $('dsum'); if (!R || !R.d || !R.dr || !el) return;
@@ -513,11 +534,11 @@ const Adm = (() => {
     if (R.dr.st === 'err') { el.className = 'muted'; el.textContent = '没读到（' + R.dr.msg + '）'; sum('没读到'); return; }
     const r = R.dr.r || {}, pc = (a, b) => num(b) ? Math.round(num(a) * 100 / num(b)) + '%' : '—';
     const d7 = r.d7 || {}, d30 = r.d30 || {}, ty = r.types || {}, top = Array.isArray(r.top) ? r.top : [];
-    if (!num(r.n)) { el.className = 'muted'; el.textContent = '还没刷过题。'; sum('还没刷过题'); return; }
+    if (!num(r.n)) { el.className = 'muted'; el.textContent = '还没刷过题。'; if (Array.isArray(r.days) && r.days.some(x => num(x.n))) el.insertAdjacentHTML('beforeend', '（题发出去了，一题都没答）' + drillDays(r.days)); sum('还没刷过题'); return; }
     sum('一共 ' + num(r.n) + ' 题，正确率 ' + pc(r.right, r.n));
     el.className = '';
     el.innerHTML = '<div class="stats"><div class="stat"><b>' + num(r.n) + '</b><span>一共刷的题</span></div><div class="stat"><b>' + pc(r.right, r.n) + '</b><span>正确率</span></div><div class="stat"><b>' + num(d7.n) + '</b><span>最近 7 天（正确率 ' + pc(d7.right, d7.n) + '）</span></div></div>' +
-      '<div class="small muted">最近 30 天 ' + num(d30.n) + ' 题，正确率 ' + pc(d30.right, d30.n) + (r.last ? ' · 最后一次 ' + stamp(r.last) : '') + '</div>' +
+      '<div class="small muted">最近 30 天 ' + num(d30.n) + ' 题，正确率 ' + pc(d30.right, d30.n) + (r.last ? ' · 最后一次 ' + stamp(r.last) : '') + '</div>' + drillDays(r.days) +
       '<div class="scroll"><table class="t dst-t"><tr><th>题型</th><th>题数</th><th>正确率</th></tr>' + TYN.map(([k]) => k).filter(k => ty[k]).map(k => '<tr><td' + (QT[k] ? ' lang="ja"' : '') + '>' + tyName(k) + '</td><td>' + num(ty[k].n) + '</td><td>' + pc(ty[k].right, ty[k].n) + '</td></tr>').join('') + '</table></div>' +
       (top.length ? '<div class="small muted" style="margin-top:6px">刷题常错的词（前 ' + top.length + ' 个）</div><div class="list">' + top.map(x => '<div class="it"><span><span class="nm" lang="ja">' + esc(x.w) + '</span> <span class="muted" lang="ja">' + esc(x.r && x.r !== x.w ? x.r : '') + '</span> <span class="chip" data-lv="' + esc(x.lvl) + '">' + esc(x.lvl) + '</span></span><span class="sub">' + esc(x.m) + ' · 错 ' + num(x.wrong) + ' / ' + num(x.n) + ' 次</span></div>').join('') + '</div>' : '');
   }
@@ -912,7 +933,7 @@ const Adm = (() => {
       // 第 3 版规则 C：延长的结束日必须是有效日期（YYYY-MM-DD），补发数必须是非负整数（0 合法），都不先用 Number() 转；对不上＝结果不明
       check: r => isObj(r) && (d === 'extend' ? okDate(r.end) : d === 'refill' ? Number.isInteger(r.added) && r.added >= 0 : 'no' in r && (r.no === null || Number.isInteger(r.no))),
       // 按动作分别生成提示（不先求别的动作要用的字段）；原来的说法在前，后面接名字（编号）
-      okMsg: L => (d === 'extend' ? '已延长：第 ' + no + ' 周到 ' + md(L.r.end) + ' 结束' : d === 'refill' ? '已补发 ' + num(L.r.added) + ' 个新词' : val === 0 ? '已设好：下周暂停新词（上周的错词照常带上）' : '已设好：下周新词 ' + val + ' 个（上周的错词照常带上）') + ' · ' + nm,
+      okMsg: L => (d === 'extend' ? '已延长：第 ' + no + ' 周到 ' + dlTxt(L.r.end) + ' 截止' : d === 'refill' ? '已补发 ' + num(L.r.added) + ' 个新词' : (val === 0 ? '已设好：下周暂停新词（上周的错词照常带上）' : '已设好：下周新词 ' + val + ' 个（上周的错词照常带上）') + ((stuOf(sid) || {}).active === false ? '；这个学生已停用，只记下了这个数' : '')) + ' · ' + nm,
       // 结果不明：延长看新详情里原来那一周的 extended 和提交时比；其他的请老师看右栏
       unkRead: () => {
         if (d !== 'extend') return '不确定有没有' + verb + '：' + nm + '，请看右边现在的情况，不要重复提交';
@@ -1164,7 +1185,7 @@ const Adm = (() => {
     const s = stuOf(sid); if (!s || writing) return;
     const nm0 = who(sid);
     const m = modal('<h2>改学生信息 <small class="muted">' + esc(nm0) + '</small></h2><form class="form" id="edf"><label>名字<input id="en" maxlength="30" value="' + esc(s.name) + '" required></label>' +
-      '<label>班级（同一个班的同学互相看得到打卡天数和本周进度；不分班就空着）<input id="eg" maxlength="20" value="' + esc(s.grp || '') + '" list="grps"><datalist id="grps">' + [...new Set(D.students.map(x => x.grp).filter(Boolean))].map(g => '<option value="' + esc(g) + '">').join('') + '</datalist></label>' +
+      '<label>班级（老师自己分组用：名单上能按班级搜、题目难度能按班级看；学生看不到同班同学。不分班就空着）<input id="eg" maxlength="20" value="' + esc(s.grp || '') + '" list="grps"><datalist id="grps">' + [...new Set(D.students.map(x => x.grp).filter(Boolean))].map(g => '<option value="' + esc(g) + '">').join('') + '</datalist></label>' +
       '<label>备注（只有管理端看得到）<textarea id="em" rows="3" maxlength="500">' + esc(s.memo) + '</textarea></label>' +
       '<label><span><input type="checkbox" id="ea"' + (s.active ? ' checked' : '') + '> 在用（取消勾选 ＝ 停用，学生链接打不开，记录都保留）</span></label>' +
       '<div class="row"><button type="button" class="btn" data-close>取消</button><button class="btn main" id="esub">保存</button></div>' +
@@ -1386,7 +1407,8 @@ const Adm = (() => {
     const P = EXA.periods || [], C = EXA.counts || {}, K = EXA.calls || {};
     let h = '<div class="note">金额是本站按「用量×价格」的估算，<b>实际以两家的账单页为准</b>；结果不明的调用按预留额记（显示「待对账」的，之后补上实际用量）。两家账单页请关掉自动充值。</div>';
     const KW = EXA.who || {}, kchip = (n, k) => n + '：' + (KW[k] === 'off' ? '<span class="chip bad">关闭</span>' : '<span class="chip ok">' + esc(WHO[KW[k]] || KW[k] || '') + '</span>');
-    h += '<div class="box"><b>学生生成：' + (EXA.on ? '<span class="chip ok">开着</span>' : '<span class="chip bad">关着</span>') + '</b> · ' + kchip('知识例句', 'know') + ' · ' + kchip('时事例句', 'news') +
+    // 12-01（A11）：这一行包进一个横排的 div（.box 是竖着排的弹性盒子，直接放进去的小标会被拉成整行的长条）
+    h += '<div class="box"><div class="exst"><b>学生生成：' + (EXA.on ? '<span class="chip ok">开着</span>' : '<span class="chip bad">关着</span>') + '</b> · ' + kchip('知识例句', 'know') + ' · ' + kchip('时事例句', 'news') + '</div>' +
       ' <div class="muted small">' + (EXA.on ? '' : '学生点了只会看到「暂时关掉了」；') + '关着的那一类学生页不显示按钮；下面「试生成」不受这些开关限制。在「设置 → 所有学生的默认 → 拓展例句」里改。</div></div>';
     h += '<div class="exu">' + P.map(p => '<section class="box"><h2>' + PN(p.provider) + (p.state !== 'ok' ? ' <span class="chip bad">' + esc(PSTATE[p.state] || p.state) + '</span>' : '') + '</h2>' +
       '<div class="stats"><div class="stat"><b>' + money(p.spent) + '</b><span>本期已花（估算）</span></div><div class="stat"><b>' + money(p.amount) + '</b><span>本期金额</span></div><div class="stat"><b>' + money(p.left) + '</b><span>还能用</span></div></div>' +
@@ -1398,8 +1420,9 @@ const Adm = (() => {
     h += '<section class="box"><h2>句子和调用</h2><div class="stats"><div class="stat"><b>' + num(C.know) + '</b><span>知识例句</span></div><div class="stat"><b>' + num(C.news) + '</b><span>时事例句（在期）</span></div>' +
       '<div class="stat"><b>' + num(C.hidden) + '</b><span>隐藏的</span></div></div><div class="muted small">过期的时事句 ' + num(C.old) + ' · 试生成 ' + num(C.test) + ' · 本月调用 ' + num(K.n) + ' 次（废稿 ' + num(K.waste) + '、结果不明 ' + num(K.unknown) + '、其中待对账 ' + num(K.swept) + '、正在进行 ' + num(K.pending) + '）</div></section>';
     const R = exR.list || EXA.reports || [], NR = num(EXA.nreports);
-    const pager = NR > 20 ? '<div class="row" style="justify-content:flex-start;gap:8px"><button type="button" class="gbtn" data-xa="rpage" data-off="' + Math.max(0, exR.off - 20) + '"' + (exR.off > 0 ? '' : ' disabled') + '>上一页</button>' +
-      '<span class="muted small">第 ' + (exR.off + 1) + '～' + Math.min(NR, exR.off + 20) + ' 条（共 ' + NR + ' 条）</span><button type="button" class="gbtn" data-xa="rpage" data-off="' + (exR.off + 20) + '"' + (exR.off + 20 < NR ? '' : ' disabled') + '>下一页</button></div>' : '';
+    // 12-01（A11）：翻到后面的页以后总数变少了（只剩一页、或者这一页已经空了）：翻页那一行照样留着，「上一页」点得到
+    const pager = NR > 20 || exR.off > 0 ? '<div class="row" style="justify-content:flex-start;gap:8px"><button type="button" class="gbtn" data-xa="rpage" data-off="' + Math.max(0, exR.off - 20) + '"' + (exR.off > 0 ? '' : ' disabled') + '>上一页</button>' +
+      '<span class="muted small">' + (exR.off >= NR ? '这一页已经没有了' : '第 ' + (exR.off + 1) + '～' + Math.min(NR, exR.off + 20) + ' 条') + '（共 ' + NR + ' 条）</span><button type="button" class="gbtn" data-xa="rpage" data-off="' + (exR.off + 20) + '"' + (exR.off + 20 < NR ? '' : ' disabled') + '>下一页</button></div>' : '';
     h += '<section class="box exl"><h2>学生报错 <small>' + NR + ' 条没处理</small></h2>' + pager + (R.length ? R.map(r => '<div class="it">' + exaSent(r.sent) +
       '<div class="muted small">词「' + esc(r.sent.w) + '」 · 理由：' + esc(r.reason || '（没写）') + ' · ' + esc(r.who) + ' · ' + stamp(r.at) + ' · 这句一共被报 ' + num(r.sent.reports) + ' 次</div>' +
       '<div class="row" style="justify-content:flex-start;gap:8px"><button type="button" class="gbtn" data-xa="hide" data-id="' + esc(r.sent.id) + '">隐藏这句</button><button type="button" class="gbtn" data-xa="ok" data-id="' + esc(r.id) + '">没问题</button></div></div>').join('') : '<div class="muted">没有。</div>') + pager + '</section>';
@@ -1448,7 +1471,15 @@ const Adm = (() => {
     if (act === 'reload') { EXA = null; render(); return; }
     if (act === 'find') { exT.q = ($('xtq') || {}).value || ''; try { exT.cands = await rpc('adm_ex', { act: 'find', a: { q: exT.q.trim() } }); if (!exT.cands.length) toast('没找到这个词'); } catch (e) { fail(e); } if (tab === 'ex') render(); return; }   // 11-28 第三批：回来时已经换了页签就只存结果，不重画（不冲掉设置页正在打的字）
     if (act === 'pick') { exT.wid = a.dataset.id; exT.w = a.dataset.w; exT.res = null; render(); return; }
-    if (act === 'rpage') { try { const r = await rpc('adm_ex', { act: 'reports', a: { offset: num(a.dataset.off) } }, { obj: true }); exR.off = num(a.dataset.off); exR.list = r.reports || []; EXA.nreports = r.nreports; } catch (e) { fail(e); } if (tab === 'ex') render(); return; }
+    if (act === 'rpage') {
+      try {
+        let off = num(a.dataset.off), r = await rpc('adm_ex', { act: 'reports', a: { offset: off } }, { obj: true });
+        // 12-01（A11）：翻到的那一页已经没有了（报错处理掉了几条）：退回最后一页再读一次
+        if (!(r.reports || []).length && off > 0 && num(r.nreports) > 0) { off = Math.floor((num(r.nreports) - 1) / 20) * 20; r = await rpc('adm_ex', { act: 'reports', a: { offset: off } }, { obj: true }); }
+        exR.off = off; exR.list = r.reports || []; EXA.nreports = r.nreports;
+      } catch (e) { fail(e); }
+      if (tab === 'ex') render(); return;
+    }
     if (act === 'ping') {
       exT.pinging = true; render();
       try {
@@ -1535,7 +1566,7 @@ const Adm = (() => {
     if (WD.err) return '<div class="warnbox">' + esc(WD.err) + (WD.err === NO40 ? '' : ' <button type="button" class="gbtn" data-wa="refind">再试一次</button>') + '</div>';
     if (!r) return WD.busy ? '<div class="muted">正在找……</div>' : '<div class="muted">输入写法、读音、中文或编号点「找」；也可以只点上面的筛选（比如「已停用」「待补读音或题目」）。</div>';
     const tot = num(r.total), off = num(r.off), size = num(r.size, 50), rows = Array.isArray(r.rows) ? r.rows : [];
-    const pager = tot > size ? '<div class="row wpg"><button type="button" class="gbtn" data-wdpg="' + Math.max(0, off - size) + '"' + (off > 0 && !WD.busy ? '' : ' disabled') + '>上一页</button><span class="small muted">第 ' + (off + 1) + '～' + Math.min(tot, off + size) + ' 个</span><button type="button" class="gbtn" data-wdpg="' + (off + size) + '"' + (off + size < tot && !WD.busy ? '' : ' disabled') + '>下一页</button></div>' : '';
+    const pager = tot > size || off > 0 ? '<div class="row wpg"><button type="button" class="gbtn" data-wdpg="' + Math.max(0, off - size) + '"' + (off > 0 && !WD.busy ? '' : ' disabled') + '>上一页</button><span class="small muted">' + (off >= tot ? '这一页已经没有了' : '第 ' + (off + 1) + '～' + Math.min(tot, off + size) + ' 个') + '</span><button type="button" class="gbtn" data-wdpg="' + (off + size) + '"' + (off + size < tot && !WD.busy ? '' : ' disabled') + '>下一页</button></div>' : '';
     return '<div class="small muted" role="status">' + (WD.busy ? '正在找…… ' : '') + '找到 ' + tot + ' 个</div>' + pager +
       (rows.length ? '<div class="list wdl">' + rows.map(x => wdItem(x)).join('') + '</div>' : '<div class="muted">没有找到。</div>') + pager;
   }
@@ -1550,6 +1581,9 @@ const Adm = (() => {
     let r = null, err = null;
     try { r = await wdCall('find', args); } catch (e) { err = e; }
     if (my !== wdSeq || tab !== 'wd') return;
+    // 12-01（A11）：翻到的那一页已经没有了（改了词的状态，筛出来的变少了）：退回最后一页再找一次（和学生的词表一样）。
+    //   第 3 版（复查第 2 轮）：要退回的时候不把这份空结果放上去、也不画（原来会先闪一下「没有找到」）：页面留着原来的样子、写着「正在找」，等退回那一页的结果回来再画
+    if (!err && r && Array.isArray(r.rows) && !r.rows.length && num(r.off) > 0 && num(r.total) > 0) { const sz = Math.max(1, num(r.size, 50)), last = Math.floor((num(r.total) - 1) / sz) * sz; if (last < num(r.off)) { wdFind(last); return; } }
     WD.busy = false;
     if (err) { WD.err = wdErr(err); WD.res = null; } else { WD.err = null; WD.res = r; }
     wdPaint();
@@ -1757,6 +1791,7 @@ const Adm = (() => {
       catch (er) { toast('这个文件不是 UTF-8 编码：请在 Excel 里「另存为」选「CSV UTF-8」，或者直接复制粘贴'); e.target.value = ''; return; }
       if (!m.isConnected) return;
       ta.value = t; stale(); st.textContent = '已读入「' + f.name + '」，点「预览」';
+      e.target.value = '';   // 12-01（A11）：读完就清空选择：改好同一个文件再选一次，浏览器才会再读（不然同名文件第二次选不上，框里还是旧表）
     });
     m.addEventListener('click', async e => {
       const b = e.target.closest('[data-ia]'); if (!b || b.disabled) return;
@@ -1887,7 +1922,7 @@ const Adm = (() => {
     if (scope === 'tpl' && !tplKey) return '<div class="box"><h2>还没有方案</h2><div class="muted">数据库里没有读到方案，请刷新页面；还是没有的话请联系管理员。</div></div>';
     const t = TPL(), CN = CNT(), rq = scope === 'stu' ? reqOf(stuKey) : null;
     const cats = scope === 'tpl' ? '' : '<div class="cfg-cats" role="group" aria-label="设置分组">' + CFG_CATS.filter(([k]) => k !== 'ai' || scope === 'global').map(([k, nm]) => '<button type="button" data-cat="' + k + '" aria-pressed="' + (cfgCat === k) + '">' + nm + '</button>').join('') + '</div>';
-    let h = cats + '<section class="box"><h2>按现在的设置 <small id="sumWho"></small></h2><div class="stats">' +
+    let h = cats + '<section class="box" id="bxSum"><h2>按现在的设置 <small id="sumWho"></small></h2><div class="stats">' +
       '<div class="stat"><b id="sDay"></b><span id="sDayLab">每天新词</span></div><div class="stat"><b id="sWords"></b><span>所选档位的词</span></div><div class="stat"><b id="sWeeks"></b><span id="sYears"></span></div></div>' +
       '<div class="weeks" id="weeks"></div><div class="legend"><span><i style="background:var(--ai-soft)"></i>学新词</span><span><i style="background:var(--warn-bg)"></i>回顾周</span><span>前 16 周；按不追加、不缺学、错词不占名额估算</span></div>' +
       '<div class="note">改好点下面「保存」。<b>学生已经开始的这一周照旧</b>，从各自的下一周起用新设置（延长中的那一周也照旧）。</div></section>' +
@@ -1977,7 +2012,8 @@ const Adm = (() => {
       fld('exDomains', '时事新闻只搜这些网站', '<textarea id="f-exDomains" rows="6" spellcheck="false" aria-label="新闻只搜哪些网站"></textarea>', hint('每行一个，最多 20 个，例如 nhk.or.jp（不写 https:// 和路径）')) +
       '<div class="note">每月预算、价格、用量、学生报错、试生成在顶上的「拓展例句」页。</div>' + secZ;
     // 方案只管「各档怎么学」和刷题：别的块都不显示（元素留着，页面的其他计算照常）
-    if (scope === 'tpl') h = h.replace(/<section class="box"(?! id="bx(?:Lv|Drill|Show|Retest|Wl|Lq|Chk|Rg)")/g, '<section class="box" hidden');   // 第 36 步起方案也管刷题、题目上方显示档和星级、整卷再做；第 37 步起也管词表和题型表现；第 38 步起也管听力、随身听、快刷
+    // 12-01（A11）：最上面「按现在的设置」那张总览卡（共多少词、预计学几周）编辑方案时也留着（以前没有 id，被一起藏掉了）
+    if (scope === 'tpl') h = h.replace(/<section class="box"(?! id="bx(?:Sum|Lv|Drill|Show|Retest|Wl|Lq|Chk|Rg)")/g, '<section class="box" hidden');   // 第 36 步起方案也管刷题、题目上方显示档和星级、整卷再做；第 37 步起也管词表和题型表现；第 38 步起也管听力、随身听、快刷
     return h;
   }
   function saveBar() { return '<div class="savebar"><div class="wrap"><div class="st" id="dirty" role="status">没有改动</div><div style="display:flex;gap:8px"><button type="button" class="btn" id="discard" disabled>放弃改动</button><button type="button" class="btn main" id="save" disabled>保存</button></div></div></div>'; }
@@ -2114,7 +2150,7 @@ const Adm = (() => {
     const si = Math.max(0, LV.indexOf(e.start));
     $('stepTxt').innerHTML = '新词从 <b>' + LV[si] + '</b> 起按档发（' + esc(LV.slice(si).join(' → ')) + '），本档的新词发完了接着发下一档，同一周可能跨档。' + (si > 0 ? LV.slice(0, si).join('、') + ' 在拼图上直接点亮，标「已掌握」。' : '');
     const skip = LV.filter(l => !(e.only || []).includes(l));
-    $('onlyTxt').innerHTML = '新词只从 <b>' + (esc((e.only || []).join('、')) || '（还没选）') + '</b> 选，以前的错词仍会复习' + (skip.length ? '；' + esc(skip.join('、')) + ' 在拼图上直接点亮，标「已掌握」。' : '。');
+    $('onlyTxt').innerHTML = '新词只从 <b>' + (esc((e.only || []).join('、')) || '（还没选）') + '</b> 选，以前的错词仍会复习' + (skip.length ? '；' + esc(skip.join('、')) + ' 不在学习范围（学生页的词库里写「不在你的学习范围」，不点亮）。' : '。');   // 12-01（A12）：不再标「已掌握」
     // 预览里的数字都先变成数字再显示（设置里万一混进了奇怪的内容，也不会被当成网页代码）
     const wkN = Math.max(1, num(e.weekly, 100)), pa = num(e.pass, 95);
     const err = Math.max(1, Math.round(wkN * .17)), rate = Math.floor((wkN - err) / wkN * 100), passed = rate >= pa, carry = passed ? e.carryPass : e.carryFail;
@@ -2154,7 +2190,19 @@ const Adm = (() => {
   //   版本冲突＝读最新版本、把老师的改动合并上去；结果不明＝记下这次提交（pendSave），下一次读到名单时（遮罩上的、或「先关掉」以后页面上的「重新读取」）
   //   把服务器上这一层的值和提交的比，提示「上次的保存已经生效／没有生效」；草稿按规则 A 不动（见 reread）
   async function saveCfg(btn) {
-    const ch = changes(); if (!ch.length || savingCfg || writing) return;
+    if (savingCfg || writing) return;
+    // 12-01（A11）：先把比例改乱（加起来不是 100%）、又把学法切到「逐级」「只学某几档」：比例那一块已经收起来、现在的学法也用不到它，
+    //   可数据库照样要求比例正好 100%，一保存就被拦下。这里把没保存的那份乱比例改回这一层原来保存着的（这一层本来没单独设就跟上一级），再保存别的改动
+    {
+      const e0 = eff();
+      if (e0.mode !== 'mix' && Array.isArray(e0.ratio) && e0.ratio.reduce((a, c) => a + num(c), 0) !== 100) {
+        const L0 = layer(), old = scope === 'stu' ? L0.ov : L0;
+        if (scope === 'global') draft.ratio = clone(D.global.ratio); else if (old && 'ratio' in old) ov().ratio = clone(old.ratio); else delete ov().ratio;
+        syncInputs(); refresh();
+        toast('各档比例加起来不是 100%，现在的学法又用不到它：比例没有改，其余的照常保存');
+      }
+    }
+    const ch = changes(); if (!ch.length) return;
     savingCfg = true;
     const items = ch.map(([k, a, b]) => LAB[k] + '：' + a + ' → ' + b);
     const ver = draftVer, sc = scope, tk = tplKey, sk = stuKey, lid = layerId(), mine = clone(draft), base0 = clone(draftBase);

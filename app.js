@@ -104,6 +104,18 @@ const stamp = d => { const x = new Date(d), p = n => String(n).padStart(2, '0');
 const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); const p = v => String(v).padStart(2, '0'); return x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate()); };
 // 东京今天的日期（服务器按东京时间换日、换周）
 const tokyoToday = () => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch (e) { return ''; } };
+// 12-01（全面检查 B1）：一周的截止时刻＝这一周最后一天（东京日期）过完的那个零点（服务器照旧按东京时间换日、换周）。
+//   页面上按这台设备的当地时间写：在中国是「12月6日（周日）23:00」，在日本是「12月6日（周日）24:00」（当地正好零点时写成前一天的 24:00）
+const weekDlMs = end => { const a = String(end || '').slice(0, 10).split('-').map(Number); return a.length === 3 && a.every(Number.isFinite) ? Date.UTC(a[0], a[1] - 1, a[2] + 1, -9, 0, 0) : NaN; };
+const hm = t => t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0');
+function dlTxt(end) {
+  const ms = weekDlMs(end); if (!Number.isFinite(ms)) return md(end);
+  const t = new Date(ms), wd = x => '（周' + '日一二三四五六'[x.getDay()] + '）';
+  if (t.getHours() === 0 && t.getMinutes() === 0) { const y = new Date(ms - 12 * 3600000); return (y.getMonth() + 1) + '月' + y.getDate() + '日' + wd(y) + '24:00'; }
+  return (t.getMonth() + 1) + '月' + t.getDate() + '日' + wd(t) + hm(t);
+}
+// 还剩多久：「2 小时 5 分」「40 分」（不到 1 分钟算 1 分）
+const leftTxt = ms => { const tm = Math.max(1, Math.ceil(ms / 60000)), h = Math.floor(tm / 60), m = tm % 60; return (h ? h + ' 小时' + (m ? ' ' : '') : '') + (m || !h ? m + ' 分' : ''); };
 
 // 一个方案「各档怎么学」的一句话（管理端、学生页都用）。lv = {mode, ratio, start, only}；
 // opt.short：只要一句短的（加学生的下拉里用）；opt.weekly：按比例时再写每周大约各几个
@@ -610,9 +622,11 @@ function prtPut(o) { try { localStorage.setItem(PRT_KEY, JSON.stringify(o)); } c
 const prtCredit = () => { const t = ((document.querySelector('footer.credit') || {}).textContent || '').split('｜')[0].trim(); return t || '词表：以 Jonathan Waller 整理的 JLPT 词表（tanos.co.uk，CC BY）为底本，本站做了删改和补充'; };
 const prtEx = x => Array.isArray(x.ex) && Array.isArray(x.ex[0]) && x.ex[0][0] ? x.ex[0] : null;
 // 纸面的样式：本页的预览和另开的打印页共用这一份（打印页里没有本站的 style.css）
-const PRT_FONT_URL = 'https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@600&family=Noto+Sans+JP:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap';
+// 12-01（全面检查 A1）：纸面只用设备自带的字体，不再从谷歌取网页字体（连不上时页面、打印页都会一直等）。
+//   写法一栏用系统自带的明朝体（Windows：Yu Mincho／游明朝；苹果：ヒラギノ明朝；没有日文明朝体的设备退到宋体、衬线体），其余用系统黑体
 const PRT_CSS = (() => {
-  const SANS = '"Noto Sans SC","PingFang SC","Microsoft YaHei","Hiragino Sans GB",sans-serif', JP = '"Noto Sans JP","Hiragino Sans","Yu Gothic","Meiryo",sans-serif', MIN = '"Zen Old Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif';
+  const SANS = '-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC","Noto Sans CJK SC",sans-serif', JP = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo","Noto Sans JP","Noto Sans CJK JP",sans-serif',
+    MIN = '"Yu Mincho","YuMincho","Hiragino Mincho ProN","Hiragino Mincho Pro","Noto Serif JP","Noto Serif CJK JP","MS PMincho","Songti SC","SimSun",serif';
   return '.pg{width:184mm;height:270mm;padding:0;box-sizing:border-box;background:#fff;color:#111;display:flex;flex-direction:column;overflow:hidden;font-family:' + SANS + ';font-size:10.5pt;line-height:1.35;color-scheme:light;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
     '.pg *{box-sizing:border-box}' +
     '.pgh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:1.5mm 6mm;padding-bottom:2.5mm;border-bottom:.5mm solid #111;flex:none}.pgh b{font-size:14pt;font-weight:700}' +
@@ -780,11 +794,10 @@ function prtWrite(w, M) {
   const head = d.head || root.insertBefore(d.createElement('head'), root.firstChild), body = d.body || root.appendChild(d.createElement('body'));
   root.lang = 'zh-CN'; root.setAttribute('data-prt', '1'); head.innerHTML = ''; d.title = M ? M.title : '正在准备打印';
   const add = (tag, at) => { const e = d.createElement(tag); Object.keys(at).forEach(k => e.setAttribute(k, at[k])); head.appendChild(e); return e; };
-  add('meta', { name: 'referrer', content: 'no-referrer' });   // 在加载字体以前：请求字体时不带来源网址
+  add('meta', { name: 'referrer', content: 'no-referrer' });   // 打印页不带来源网址（12-01 起这一页不再请求任何外面的东西）
   add('meta', { name: 'viewport', content: 'width=device-width, initial-scale=1' });
   if (!M) { body.innerHTML = '<p style="font:16px sans-serif;padding:24px">正在准备打印……</p>'; return; }
-  add('link', { rel: 'stylesheet', href: PRT_FONT_URL, referrerpolicy: 'no-referrer' });
-  add('style', {}).textContent = PRT_CSS + PRT_PAGE_CSS;
+  add('style', {}).textContent = PRT_CSS + PRT_PAGE_CSS;   // 12-01：打印页不再加载网页字体（纸面用设备自带的字体，见 PRT_CSS）
   body.innerHTML = '<div class="bar"><span id="rng">打印用的页面（打印完可以关掉）</span><button type="button" class="go" id="go" disabled>打印</button><button type="button" id="cl">关闭</button></div><div class="wait" id="wait">正在排版……</div><div id="pages"></div>';
   const sc = d.createElement('script');
   sc.textContent = '(function () {' +
