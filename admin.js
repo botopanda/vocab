@@ -11,7 +11,7 @@ const Adm = (() => {
     drillMax: ['题', 5, 500, 10], drillPer: ['题', 1, 5, 1], starN: ['次', 10, 1000, 10], starMinQ: ['道', 5, 500, 5], retestN: ['场', 0, 50, 1],
     tyDays: ['天', 7, 365, 1], tyMin: ['题', 1, 100, 1], lsRep: ['遍', 1, 5, 1], lsGap: ['秒', 0, 10, 0.5],   // 第 38 步：随身听（停几秒可以有一位小数）
     chkDays: ['天', 7, 365, 1], chkN: ['个', 1, 50, 1], chkMax: ['天', 7, 730, 10], rvDays: ['天', 0, 7, 1] };   // 第 39 步：一个月后抽查、回顾周每天的目标
-  const LAB = { weekly: '每周新词数', days: '每周学几天', addOn: '再来一组', addN: '一组几个', mode: '学法', ratio: '各档比例', start: '从哪一档开始', only: '学哪几档',
+  const LAB = { weekly: '每周新词数', days: '每周学几天', addOn: '学完追加新词', addN: '一次追加几个', mode: '学法', ratio: '各档比例', start: '从哪一档开始', only: '学哪几档',
     srsOn: '每天复习', srsN: '每天最多复习', learnW: '先学几周', revW: '回顾几周', untaught: '还没学的词', pass: '周测及格线', types: '周测题型', carryFail: '没及格带错词', carryPass: '及格也带错词', total: '下周学多少',
     revN: '回顾周抽多少', revMust: '错词一定抽到', revPass: '回顾周及格线', qOn: '季度测', qEvery: '季度测间隔', qN: '季度测抽多少', qPass: '季度测及格线',
     yOn: '年测', yEvery: '年测间隔', yN: '年测抽多少', yPass: '年测及格线', merge: '同周测验', dim: '答错变暗', tplOf: '方案',
@@ -1873,7 +1873,7 @@ const Adm = (() => {
   const secZ = '</details></section>';
   const onOff = v => v ? '开' : '关';
   const SECST = {
-    bxAmt: e => '每周 ' + num(e.weekly) + ' 个新词，学 ' + num(e.days) + ' 天' + (e.addOn ? '；学完可以再来一组 ' + num(e.addN) + ' 个' : ''),
+    bxAmt: e => '每周 ' + num(e.weekly) + ' 个新词，学 ' + num(e.days) + ' 天' + (e.addOn ? '；学完可以追加 ' + num(e.addN) + ' 个新词' : ''),
     bxLv: e => lvText(e, { short: true }),
     bxSrs: e => e.srsOn ? '开着，每天最多复习 ' + num(e.srsN) + ' 个' : '关着',
     bxChk: e => e.chkOn ? '开着，每天最多抽查 ' + num(e.chkN) + ' 个' : '关着',
@@ -1942,7 +1942,7 @@ const Adm = (() => {
       (scope === 'stu' ? '<section class="box"><h2>这个学生用哪个方案</h2><div class="field" style="border-top:0"><div class="fl"><span>方案</span><span class="inh">换方案后，没单独改过的项会跟着新方案走；学过的词和成绩都保留</span></div>' + seg('c-tplOf', '方案', D.plans.map(p => [p.key, esc(p.name)])) + '</div>' +
         (rq ? '<div class="note rqbar"><span>学生申请换成「<b>' + esc(rq.tname) + '</b>」' + (rq.reason ? '，理由：' + esc(rq.reason) : '（没写理由）') + ' · ' + stamp(rq.at) + '</span><span class="rqb"><button type="button" class="gbtn" data-rq="' + esc(rq.id) + '" data-ok="1">同意</button><button type="button" class="gbtn" data-rq="' + esc(rq.id) + '" data-ok="0">不同意</button></span></div>' : '') + '</section>' : '') +
       secA('bxAmt', '<h2>学习量</h2>') + fld('weekly', '每周新词数', stepHTML('weekly')) + fld('days', '每周学几天', stepHTML('days')) +
-      fld('addOn', '学完可以「再来一组」', sw('addOn', '学完可以再来一组'), hint(has43() ? '追加的词算进本周：学生可以和周测一起考，也可以单独考（追加测）。学过但到截止没考的，会排进后面的词单' : '追加的词算进本周，一起考')) + fld('addN', '一组几个', stepHTML('addN')) +
+      fld('addOn', '学完可以追加新词', sw('addOn', '学完可以追加新词'), hint(has43() ? '追加的词算进本周：学生可以和周测一起考，也可以单独考（追加测）。学过但到截止没考的，会排进后面的词单' : '追加的词算进本周，一起考')) + fld('addN', '一次追加几个', stepHTML('addN')) +
       fld('order', '本周词单顺序', seg('c-order', '本周词单顺序', [['mix', '打乱'], ['lv', '按档从易到难']]), hint('打乱：各档的词、上周错词混在一起，同一周里顺序固定。按档：上周错词在前，新词从 N5 到 N1、常用的在前')) + secZ +
       secA('bxLv', '<h2>' + (scope === 'tpl' ? '方案「' + esc(t[tplKey] || '') + '」：各档怎么学' : '各档怎么学') + ' <small>' + LV.map((l, i) => l + ' ' + CN[i]).join(' · ') + '</small></h2>') +
       (scope === 'tpl' ? '<div class="muted">方案还可以单独设下面的「刷题」「整卷再做一遍」「题目上方的档和难度星级」' + (has37() ? '「全部词表和题型表现」' : '') + (has38() ? '「听力、随身听、快刷」' : '') + (has39() ? '「一个月后抽查」「回顾周每天的目标」' : '') + '；其他设置都跟「所有学生的默认」，要单独调某个学生请到「单个学生」。</div><div class="copyrow"><button type="button" class="gbtn" id="copyTpl">复制成新方案</button><button type="button" class="gbtn" id="renTpl">改名</button></div>' : '') +

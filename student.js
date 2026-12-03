@@ -732,7 +732,7 @@ const Stu = (() => {
     if (wkPast()) return '本周已经截止，不能再追加了';
     if (num(XT().capLeft) <= 0) return '这一周已经追加了 300 个，本周不能再追加了';
     if (examOpen()) return '先交完正在考的卷';
-    if (notYet > 0) return '还有 ' + notYet + ' 个词没练过，练完就能再来一组';
+    if (notYet > 0) return '还有 ' + notYet + ' 个词没练过，练完就能追加';
     return '';
   }
   // 12-03（第 2 版，决定 2）：今天页「练本周词单」那一步——还有没练过的词、别的条件都够（老师开了追加、没到点、没到 300、没有没交的卷）时，
@@ -845,10 +845,10 @@ const Stu = (() => {
       if (hasNA) bs.push(b('show', (mode === 'all' ? '接着这一遍（还剩 ' : '接着练（还剩 ') + queue.length + ' 张）', mode));
       let r;
       // 12-02（学考分开）：都练过、只是有「要再练的」时也给「再来一组」（和完成卡、服务器一致；数据库到了第 43 步才这样）
-      if (TC.notYet === 0 && TC.againN > 0) { r = { done: false, title: '把要再练的 ' + TC.againN + ' 个练一遍', sub: '本周的 ' + TC.tot + ' 个词都练过了' }; if (!own) bs.push(b('go', '练要再练的', 'new')); if (XT() && TC.canMore) bs.push(b('more', '再来一组（' + moreN() + ' 个）')); }
-      else if (TC.notYet === 0) { r = { done: true, title: '练本周词单 · 都练过了', sub: '本周的 ' + TC.tot + ' 个词都练过了' }; bs.push(b('all', '再过一遍', 'all')); if (TC.canMore) bs.push(b('more', '再来一组（' + moreN() + ' 个）')); }
+      if (TC.notYet === 0 && TC.againN > 0) { r = { done: false, title: '把要再练的 ' + TC.againN + ' 个练一遍', sub: '本周的 ' + TC.tot + ' 个词都练过了' }; if (!own) bs.push(b('go', '练要再练的', 'new')); if (XT() && TC.canMore) bs.push(b('more', '追加 ' + moreN() + ' 个新词')); }
+      else if (TC.notYet === 0) { r = { done: true, title: '练本周词单 · 都练过了', sub: '本周的 ' + TC.tot + ' 个词都练过了' }; bs.push(b('all', '再过一遍', 'all')); if (TC.canMore) bs.push(b('more', '追加 ' + moreN() + ' 个新词')); }
       else if (TC.left > 0) { r = { done: false, title: '练本周词单 · 今天还差 ' + TC.left + ' 个', sub: moreSoon() ? '没练 ' + TC.notYet + (TC.againN ? '·再练 ' + TC.againN : '') + '，练完能追加' : '还没练过 ' + TC.notYet + ' 个' + (TC.againN ? ' · 要再练 ' + TC.againN + ' 个' : '') }; if (!own) bs.push(b('go', '开始', 'new')); }   /* 12-03（第 3 版，复查第 2 轮决定 2）：练完就能追加时这行小字换成短话——「没练 18，练完能追加」「没练 18·再练 1，练完能追加」（还没练过几个、要再练几个、练完能追加三样都在）。实测 390、360 宽都只占一行（第 1 版的原话也是一行），320 宽不多于第 1 版；没有 xt 或者现在不能追加时照原话 */
-      else { r = { done: true, title: '练本周词单 · 今天的目标完成了', sub: moreSoon() ? '再练 ' + TC.notYet + ' 个就能再来一组' : '还没练过 ' + TC.notYet + ' 个，可以接着往后练' }; if (!own) bs.push(b('go', '接着往后练', 'new')); }   /* 12-03（决定 2）：这一行右边的按钮宽，短话要一行放得下 */
+      else { r = { done: true, title: '练本周词单 · 今天的目标完成了', sub: moreSoon() ? '再练 ' + TC.notYet + ' 个就能追加' : '还没练过 ' + TC.notYet + ' 个，可以接着往后练' }; if (!own) bs.push(b('go', '接着往后练', 'new')); }   /* 12-03（决定 2）：这一行右边的按钮宽，短话要一行放得下 */
       if (nw && !hasQ) bs.push(b('show', '这一轮的小结', mode), ...grpB());
       // 12-02：「再来一组」不出现时写一句为什么（单独一行 .smore）。12-03（决定 2）：「还有 N 个没练过」这一条不再另起一行，并进上面那行小字（moreSoon）；
       //   已截止、到 300、先交卷这几条照旧单独一行
@@ -1050,7 +1050,7 @@ const Stu = (() => {
         '<div class="muted" id="ndmsg">' + msg + '</div><div class="form">' +
         (nextT || canX ? '<button class="btn main" data-tab="test">' + (!tested && nextT ? '去周测' : '去测验') + '</button>' : '') +
         '<button class="btn" data-act="all">从头再过一遍</button>' +
-        (canMore() && allPr ? '<button class="btn" data-act="more">再来一组（' + moreN() + ' 个）</button>' : '') +
+        (canMore() && allPr ? '<button class="btn" data-act="more">追加 ' + moreN() + ' 个新词</button>' : '') +
         '<button class="btn" data-act="list">看本周全部词，挑一个再练</button>' + groupBtn() +
         (canMore() && allPr ? '' : (w => w ? '<div class="smore">' + w + '</div>' : '')(moreWhy(cards().filter(c => !c.done).length))) +
         '</div></div>';
@@ -1060,7 +1060,7 @@ const Stu = (() => {
       '<div class="form">' +
       (!tested ? '<button class="btn main" data-tab="test">去周测</button>' : '') +
       '<button class="btn" data-act="all">从头再过一遍</button>' +
-      (canMore() ? '<button class="btn" data-act="more">再来一组（' + num(D.cfg.addN, 20) + ' 个，算进本周、一起考）</button>' : '') +   // 和今天页「练本周词单」那一步同一个条件
+      (canMore() ? '<button class="btn" data-act="more">追加 ' + num(D.cfg.addN, 20) + ' 个新词</button>' : '') +   // 和今天页「练本周词单」那一步同一个条件
       '<button class="btn" data-act="list">看本周全部词，挑一个再练</button>' + groupBtn() +
       '</div></div>';
   }
@@ -1425,7 +1425,8 @@ const Stu = (() => {
   async function more(btn) {
     busy(btn, true);
     let r;
-    try { r = await rpc('stu_more', {}, { obj: true }); } catch (e) { fail(e); busy(btn, false); return; }
+    // 12-03（「再来一组」改叫「追加」）：数据库拒绝时回的话里还叫「再来一组」（数据库这次没动），提示给学生时换成「追加」
+    try { r = await rpc('stu_more', {}, { obj: true }); } catch (e) { if (e && typeof e.message === 'string' && e.message.includes('再来一组')) e.message = e.message.replace('不能再来一组', '不能追加').replace('，再来一组', '，再追加'); fail(e); busy(btn, false); return; }
     toast('加了 ' + num(r.added) + ' 个新词'); mode = 'new'; optTouch();   // 12-03：追加成功，范围选项过期
     await reload('已经加了 ' + num(r.added) + ' 个新词，但重新读取词单没成功', false, true);   // 12-03（第 3 版）：有等待上限
   }
