@@ -2298,3 +2298,11 @@ html[data-theme="night"] .srow[aria-current="true"] .av { background: linear-gra
 .dd7c i { display: block; width: 100%; max-width: 34px; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--ai-soft); }
 .dd7c.hot i { background: var(--orange); }
 .dd7c.hot b { color: var(--warn); }
+
+/* ── 12-02 学考分开（数据库第 43 步）：「再来一组」不出现的原因（单独一行）、今天页追加词那一行（可选的一步）、测验页追加测的卡 ── */
+.smore { margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.form .smore { flex-basis: 100%; }
+/* 12-03：可选的一行叫 xopt（不叫 opt：.opt 是答题选项的样式，会把整行染成灰底圆角、手型鼠标） */
+.steps .stp.xopt .node { background: transparent; border: 1.5px dashed var(--line); color: var(--muted); }
+.xcard .xbtns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0 6px; }
+.xcard .xbtns .btn { min-height: 44px; }

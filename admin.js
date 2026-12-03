@@ -38,6 +38,7 @@ const Adm = (() => {
   const DSC = [['learned', '学过的词'], ['err', '错词本里的词'], ['dwrong', '我刷题时错过的'], ['week', '本周的词'], ['all', '全部（含没学过的）']];
   const scOn = (v, k) => !(v && v[k] === false);
   const DORD = [['fresh', '优先没做过的'], ['done', '只出做过的题'], ['rand', '全部随机']];   // 刷题出题方式（第 36 步）
+  const has43 = () => !!(D && D.s43 === true);   // 12-03：数据库跑过第 43 步（老师端读取里有 s43）：设置页那三句说明才用「追加测」的新话，没跑过照原话
   const has36 = () => !!(D && D.global && 'drillOn' in D.global);   // 数据库跑过第 36 步（所有学生的默认里有刷题的设置）
   const SEGS = [['mode', 'c-mode'], ['total', 'c-total'], ['start', 'c-start'], ['untaught', 'c-untaught'], ['merge', 'c-merge'], ['order', 'c-order'], ['exWhoK', 'c-exWhoK'], ['exWhoN', 'c-exWhoN'], ['drillOrder', 'c-drillOrder'], ['wlSee', 'c-wlSee'], ['lsOrder', 'c-lsOrder'], ['qfFront', 'c-qfFront'], ['qfOrder', 'c-qfOrder']];
   const MODE = { mix: '按比例混合', step: '逐级', only: '只学某几档' };
@@ -114,7 +115,13 @@ const Adm = (() => {
   // 决定 19：写锁只管学生页和设置页；词库、拓展例句、题目难度照原来的保护。
   const ADM_TIMEOUT = 20000;   // 锁里、锁外每个请求最多等这么久（打印另用 30 秒）；本机测试发送这个文件时换成 2000，看超时的出口（网站文件本身不改）
   const T20 = () => ({ obj: true, timeout: ADM_TIMEOUT });
-  const KN = { week: '周测', review: '回顾测', quarter: '季度测', year: '年测' };
+  const KN = { week: '周测', review: '回顾测', quarter: '季度测', year: '年测', extra: '追加测' };
+  // 12-02（学考分开，数据库第 43 步）：老师端一张卷的名字——合成一场的用 parts 拼（周测＋季度测）；学生明确选了「一起考」（scope＝all）的周测加「（含追加）」；
+  //   追加测 2 张以上写第几次（数据库给 nth／of），和之前的一起考的写「（一起考）」。没有 parts（数据库还是第 42 步）时照原来按场次写
+  const tNameA = x => x.kind === 'extra' ? '追加测' + (num(x.of) > 1 && num(x.nth) ? '（第 ' + num(x.nth) + ' 次）' : '') + (x.scope === 'all' ? '（一起考）' : '')
+    : ((Array.isArray(x.parts) && x.parts.length > 1 ? x.parts : [x.kind]).map(p => KN[p] || '测验').join('＋')) + (x.scope === 'all' ? '（含追加）' : '');
+  // 这一周的卷排成要显示的行：那一周没有「追加测以外的」卷（只有追加测）时最前面补一行（ph：周测／回顾测还没考）
+  const tsRows = (w, ts) => (ts.length && !ts.some(x => x.kind !== 'extra') ? [{ ph: true, kind: w.kind === 'R' ? 'review' : 'week' }] : []).concat(ts);
   const NOSTU = '点「＋ 加学生」，加好后把专属链接发给学生，学生用手机打开就能学。';
   // sel 右栏在看的学生；goneSel「消失的行、详情还留着」（写锁结束重读名单以后，他不再符合筛选，见规格 §1.5）；clearMsg 改筛选清掉选中时右栏的那一句；
   // lastSel 离开学生页签时在看的人（回来时他还符合筛选就重新选中）；listY、listOrder 窄屏进详情前名单的滚动位置和行顺序（返回时还原、找下一行）
@@ -452,7 +459,9 @@ const Adm = (() => {
     const tail = kv('最近测验', ltTxt) + kv('连续打卡', num(s.streak) ? num(s.streak) + ' 天' : '暂无') + kv('最后打开', s.last_seen ? stamp(s.last_seen) : '还没打开过') + kv('累计学过 · 全亮', num(s.learned) + ' · ' + num(s.correct));
     if (!cur) return '<div class="dc-h"><h3>本周</h3></div><div class="muted">' + (s.active ? '还没开始（' + md(s.start) + ' 开课；开课日之前不生成周）' : '已停用') + '</div><div class="kv">' + tail + '</div>';
     const w = weeks.find(x => x.id === cur.id) || {}, ts = Array.isArray(w.tests) ? w.tests : [];
-    const tl = ts.length ? ts.map(x => (lt && x.id === lt.id && lt.name ? esc(lt.name) : (KN[x.kind] || '测验')) + ' ' + (x.done ? num(x.score) + '/' + num(x.total) + ' ' + ltState(x) : '考到一半')).join('<br>') : '还没考';
+    // 12-02（学考分开）：本周的卷照 tsRows 排（只有追加测时前面补一行「周测 还没考」）；一起考的周测名字后面加「（含追加）」；追加测各一行
+    const tl = ts.length ? tsRows(cur, ts).map(x => x.ph ? esc(KN[x.kind]) + ' 还没考'
+      : (lt && x.id === lt.id && lt.name ? esc(lt.name) + (x.scope === 'all' ? '（含追加）' : '') : esc(tNameA(x))) + ' ' + (x.done ? num(x.score) + '/' + num(x.total) + ' ' + ltState(x) : '考到一半')).join('<br>') : '还没考';
     const head = '<div class="dc-h"><h3>本周</h3><small>' + md(cur.start) + '～' + md(cur.end) + (num(cur.extended) ? '（延长 ' + num(cur.extended) + ' 周）' : '') + '</small></div>';
     if (cur.kind === 'R') return head + '<div class="kv">' + kv('这一周', '回顾周') + kv('带回的错词', num(w.carry) + ' 个') + kv('本周测验', tl) + tail + '</div>';
     const n = num(w.n, num(cur.n)), cy = num(w.carry), ex = num(w.extra);
@@ -466,9 +475,13 @@ const Adm = (() => {
       const ts = Array.isArray(w.tests) ? w.tests : [], L = w.kind === 'L', isCur = !!cur && cur.id === w.id, end = addDays(String(w.start).slice(0, 10), 7 * (1 + num(w.extended)) - 1);
       const what = L ? '新词 ' + Math.max(0, num(w.n) - num(w.carry) - num(w.extra)) + (num(w.carry) ? '＋上周带来 ' + num(w.carry) : '') + (num(w.extra) ? '＋追加 ' + num(w.extra) : '') : '回顾' + (num(w.carry) ? '（带回错词 ' + num(w.carry) + '）' : '');
       // 12-01（A11）：已经过去的周里没交的卷（过期了，不能再考、没有成绩）：写「开考了没交卷（已过期）」「没成绩」，不再写「考到一半」「进行中」
-      const tc = ts.length ? ts.map(x => esc(KN[x.kind] || '测验') + ' ' + (x.done ? num(x.score) + '/' + num(x.total) + '（' + (num(x.total) ? Math.round(num(x.score) * 100 / num(x.total)) : 0) + '%）' : isCur ? '考到一半' : '开考了没交卷（已过期）')).join('<br>') : isCur ? '还没考' : '没考';
-      const rc = ts.length ? ts.map(x => !x.done ? '<span class="muted">' + (isCur ? '进行中' : '没成绩') + '</span>' : x.passed ? '<span class="okc">及格</span>' : x.manual ? '<span class="chip">放行</span>' :
-        '<span class="badc">没及格</span> <button type="button" class="link" data-tpass="' + esc(x.id) + '" data-open data-w data-tid="' + esc(x.id) + '" data-sc="' + num(x.score) + '" data-tt="' + num(x.total) + '" data-tname="' + esc('第 ' + num(w.no) + ' 周' + (KN[x.kind] || '')) + '" data-fk="week:pass:' + esc(x.id) + '">记为及格</button>').join('<br>')
+      // 12-02（学考分开）：「测验」「结果」两列从同一份 rs 出（行数、顺序一一对应）。那一周只有追加测时最前面补一行周测「还没考／没考」；
+      //   追加测没及格不画「记为及格」（追加测是自愿考的，不用放行）
+      const rs = tsRows(w, ts);
+      const tc = rs.length ? rs.map(x => x.ph ? esc(KN[x.kind]) + ' ' + (isCur ? '还没考' : '没考')
+        : esc(tNameA(x)) + ' ' + (x.done ? num(x.score) + '/' + num(x.total) + '（' + (num(x.total) ? Math.round(num(x.score) * 100 / num(x.total)) : 0) + '%）' : isCur ? '考到一半' : '开考了没交卷（已过期）')).join('<br>') : isCur ? '还没考' : '没考';
+      const rc = rs.length ? rs.map(x => x.ph ? (isCur ? '<span class="muted">进行中</span>' : '—') : !x.done ? '<span class="muted">' + (isCur ? '进行中' : '没成绩') + '</span>' : x.passed ? '<span class="okc">及格</span>' : x.manual ? '<span class="chip">放行</span>' :
+        '<span class="badc">没及格</span>' + (x.kind === 'extra' ? '' : ' <button type="button" class="link" data-tpass="' + esc(x.id) + '" data-open data-w data-tid="' + esc(x.id) + '" data-sc="' + num(x.score) + '" data-tt="' + num(x.total) + '" data-tname="' + esc('第 ' + num(w.no) + ' 周' + (KN[x.kind] || '')) + '" data-fk="week:pass:' + esc(x.id) + '">记为及格</button>')).join('<br>')
         : isCur ? '<span class="muted">进行中</span>' : '—';
       return '<tr' + (isCur ? ' class="cur"' : '') + '><td><b>第 ' + num(w.no) + ' 周</b>' + (num(w.extended) ? '<small>（延长）</small>' : '') + '</td><td class="num">' + sdt(w.start) + '～' + sdt(end) + '</td><td>' + what + '</td>' +
         '<td class="num">' + (L ? num(w.n) : '—') + '</td><td class="num">' + (L ? num(w.done) + ' / ' + num(w.n) : '—') + '</td><td>' + tc + '</td><td>' + rc + '</td></tr>';
@@ -495,7 +508,7 @@ const Adm = (() => {
     let pb;
     if (lt && cur && num(lt.no) === num(cur.no) && cx) pb = cx.passed || cx.manual || lt.passed || lt.manual ? '<button type="button" class="gbtn" data-d="pass" disabled>已及格 / 已放行</button>'
       : '<button type="button" class="gbtn" data-d="pass" data-open data-w data-tid="' + esc(lt.id) + '" data-sc="' + num(lt.score) + '" data-tt="' + num(lt.total) + '" data-tname="' + esc(lt.name || '') + '" data-fk="adj:pass:' + esc(lt.id) + '">放行这一周最近交的那场：' + esc(lt.name || '') + ' ' + num(lt.score) + '/' + num(lt.total) + '</button>';
-    else if (!cw || !(cw.tests || []).some(x => x.done)) pb = '<button type="button" class="gbtn" data-d="pass" disabled>这一周还没交过测验</button>';
+    else if (!cw || !(cw.tests || []).some(x => x.done && x.kind !== 'extra')) pb = '<button type="button" class="gbtn" data-d="pass" disabled>这一周还没交过测验</button>';
     else pb = '<button type="button" class="gbtn" data-d="pass" disabled>请在上面「每一周」表里按场放行</button>';
     return foldHTML('det.adj', false, '调整这个学生 <small>只对这个学生、马上生效</small>', (refill ? 4 : 3) + ' 项：延长 1 周' + (refill ? '、补发新词' : '') + '、下周新词数、手动放行' + (refill ? ' <span class="chip warn">这一周没有新词</span>' : ''),
         '<div class="form"><div class="row"><span>' + esc(extTxt) + '</span><button type="button" class="gbtn" data-d="extend" data-w' + (s.active && cur && !ext8 ? '' : ' disabled data-wd') + ' data-fk="adj:extend">延长 1 周</button></div>' +
@@ -1929,7 +1942,7 @@ const Adm = (() => {
       (scope === 'stu' ? '<section class="box"><h2>这个学生用哪个方案</h2><div class="field" style="border-top:0"><div class="fl"><span>方案</span><span class="inh">换方案后，没单独改过的项会跟着新方案走；学过的词和成绩都保留</span></div>' + seg('c-tplOf', '方案', D.plans.map(p => [p.key, esc(p.name)])) + '</div>' +
         (rq ? '<div class="note rqbar"><span>学生申请换成「<b>' + esc(rq.tname) + '</b>」' + (rq.reason ? '，理由：' + esc(rq.reason) : '（没写理由）') + ' · ' + stamp(rq.at) + '</span><span class="rqb"><button type="button" class="gbtn" data-rq="' + esc(rq.id) + '" data-ok="1">同意</button><button type="button" class="gbtn" data-rq="' + esc(rq.id) + '" data-ok="0">不同意</button></span></div>' : '') + '</section>' : '') +
       secA('bxAmt', '<h2>学习量</h2>') + fld('weekly', '每周新词数', stepHTML('weekly')) + fld('days', '每周学几天', stepHTML('days')) +
-      fld('addOn', '学完可以「再来一组」', sw('addOn', '学完可以再来一组'), hint('追加的词算进本周，一起考')) + fld('addN', '一组几个', stepHTML('addN')) +
+      fld('addOn', '学完可以「再来一组」', sw('addOn', '学完可以再来一组'), hint(has43() ? '追加的词算进本周：学生可以和周测一起考，也可以单独考（追加测）。学过但到截止没考的，会排进后面的词单' : '追加的词算进本周，一起考')) + fld('addN', '一组几个', stepHTML('addN')) +
       fld('order', '本周词单顺序', seg('c-order', '本周词单顺序', [['mix', '打乱'], ['lv', '按档从易到难']]), hint('打乱：各档的词、上周错词混在一起，同一周里顺序固定。按档：上周错词在前，新词从 N5 到 N1、常用的在前')) + secZ +
       secA('bxLv', '<h2>' + (scope === 'tpl' ? '方案「' + esc(t[tplKey] || '') + '」：各档怎么学' : '各档怎么学') + ' <small>' + LV.map((l, i) => l + ' ' + CN[i]).join(' · ') + '</small></h2>') +
       (scope === 'tpl' ? '<div class="muted">方案还可以单独设下面的「刷题」「整卷再做一遍」「题目上方的档和难度星级」' + (has37() ? '「全部词表和题型表现」' : '') + (has38() ? '「听力、随身听、快刷」' : '') + (has39() ? '「一个月后抽查」「回顾周每天的目标」' : '') + '；其他设置都跟「所有学生的默认」，要单独调某个学生请到「单个学生」。</div><div class="copyrow"><button type="button" class="gbtn" id="copyTpl">复制成新方案</button><button type="button" class="gbtn" id="renTpl">改名</button></div>' : '') +
@@ -1950,11 +1963,11 @@ const Adm = (() => {
         fld('chkErr', '抽查忘了的进错词本', sw('chkErr', '抽查忘了的进错词本'), hint('点「不会」「不太确定」的词都回到每天复习、从第 1 次重新来。默认关＝不进错词本；开＝错的次数加 1、进错词本（错词本里写「一个月后抽查」）')) +
         '<div class="note">学生详情里能看到抽查了几个、忘了几个。</div>' + secZ : '') +
       secA('bxCyc', '<h2>学习循环</h2>') + fld('learnW', '先学几周新词', stepHTML('learnW')) + fld('revW', '接着回顾几周', stepHTML('revW'), hint('填 0 就是不要回顾周')) + secZ +
-      secA('bxWk', '<h2>周测</h2>') + '<div class="field"><div class="fl"><span>考哪些词</span></div><span class="lock">本周词单里的全部词，不抽查（含追加的、带过来的错词）</span></div>' +
+      secA('bxWk', '<h2>周测</h2>') + '<div class="field"><div class="fl"><span>考哪些词</span></div><span class="lock">' + (has43() ? '本周原来的词（新词＋上周带来）全部考，不抽查；追加的词由学生开考时选一起考或者单独考' : '本周词单里的全部词，不抽查（含追加的、带过来的错词）') + '</span></div>' +
       fld('untaught', '到周测时还没学的词', seg('c-untaught', '还没学的词', [['test', '照考'], ['next', '不考，挪到下周']])) +
       fld('pass', '及格线', stepHTML('pass')) +
       fld('types', '题型', '<div class="checks" id="c-types">' + TYPES.map(([v, nm]) => '<button type="button" class="ck" data-v="' + v + '" aria-pressed="false">' + nm + '</button>').join('') + '</div>', hint('每个词只考一题，从勾选的题型里随机出。前 5 种是 JLPT 考试题型（题库里出好的题）；这个词题库里没有的题型就换别的，都没有时出「看日语选中文」' + (has38() ? '。正式测验不出「听音选意思」（只在刷题、练习里出）' : ''))) +
-      fld('instant', '答题时当场判对错', sw('instant', '答题时当场判对错'), hint('开：每题选了马上显示对错，选了就不能改；关：可以改答案，交卷后再看错题。周测、回顾测、季度测、年测都按这一项')) +
+      fld('instant', '答题时当场判对错', sw('instant', '答题时当场判对错'), hint('开：每题选了马上显示对错，选了就不能改；关：可以改答案，交卷后再看错题。周测、' + (has43() ? '追加测、' : '') + '回顾测、季度测、年测都按这一项')) +
       fld('whyT', '当场显示解析的题型', '<div class="checks" id="c-whyT">' + WHY.map(([v, nm]) => '<button type="button" class="ck" data-v="' + v + '" aria-pressed="false">' + nm + '</button>').join('') + '</div>', hint('勾上的题型，答完马上在选项下面显示解析。看日语选中文等 3 种简单题本来就没有解析。交卷后的错题解析照旧都有')) +
       (has36() ? fld('testFresh', '测验优先抽没练过的题', sw('testFresh', '测验优先抽没练过的题'), hint('防背题：同一个词有好几种题型时，正式测验先出这个学生在练习、刷题里没做过的那种；都做过就照常随机')) : '') +
       fld('carryFail', '没及格时，错词带到下周', sw('carryFail', '没及格时错词带到下周')) + fld('carryPass', '及格了但有错词，也带到下周', sw('carryPass', '及格了但有错词也带到下周')) +
