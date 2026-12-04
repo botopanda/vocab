@@ -301,7 +301,24 @@ function cardBack(c, opt = {}) {
   let mg = '<div class="mgrp"><div class="mean"><span class="pos">' + esc(c.p) + '</span>' + esc(c.m) + '</div>';
   if (c.trap) mg += '<div class="trap"><div class="lab">中日同形词 · 别按中文理解</div><div>' + rb(c.trap) + '</div></div>';
   mg += '</div>';
-  const rel = c.rel && c.rel.length ? '<div class="rel"><div class="lab">有同一个汉字的词<small>有底色的是你学过的</small></div><div class="relw">' + c.rel.map(x => '<span class="rw' + (x.me ? ' me' : '') + '" title="' + esc(x.m) + '"><b lang="ja">' + esc(x.w) + '</b><span lang="ja">' + esc(x.r) + '</span><i>' + esc(x.m) + '</i></span>').join('') + '</div></div>' : '';
+  const relw = c.rel && c.rel.length ? '<div class="relw">' + c.rel.map(x => '<span class="rw' + (x.me ? ' me' : '') + '" title="' + esc(x.m) + '"><b lang="ja">' + esc(x.w) + '</b><span lang="ja">' + esc(x.r) + '</span><i>' + esc(x.m) + '</i></span>').join('') + '</div>' : '';
+  const rel = relw ? '<div class="rel"><div class="lab">有同一个汉字的词<small>有底色的是你学过的</small></div>' + relw + '</div>' : '';
+  // 12-04（第二批节奏 §4.2～4.4）：opt.v2（学生端的学习卡、错词本、全部词表看卡）＝新背面：意思 → 例句 → 小提示 → 同汉字的词 → 拓展例句；
+  //   同汉字的词收成一行（原生 <details>，opt.relOpen＝开着）；例句上面一行「例句　连播　慢速」、每句一个喇叭（opt.slow＝例句、连播 0.75 倍；单词喇叭不受影响）。
+  //   head 仍是第一个元素（错词本靠第一个 </div> 插「错在哪」）；电脑宽屏（split）左＝词头、意思、小提示、同汉字的词，右＝例句、拓展例句。不传 v2 时下面照旧一个字不改（老师端走这里）
+  if (opt.v2) {
+    const n = relw ? c.rel.length : 0, sp = opt.slow ? ' data-spd="' + SLOW + '"' : '', xs = c.ex || [];
+    const relbox = n ? '<details class="relbox"' + (opt.relOpen ? ' open' : '') + '><summary class="relf"><span class="rft">同汉字的词 ' + n + ' 个</span><span class="rfp" lang="ja">' + esc(c.rel.slice(0, 3).map(x => x.w).join('・')) + (n > 3 ? '…' : '') + '</span>' +
+      '<span class="rfc"><i class="o">展开 ▾</i><i class="c">收起 ▴</i></span></summary><div class="rel"><div class="rfn">有底色的是你学过的</div>' + relw + '</div></details>' : '';
+    const exg2 = xs.length ? '<div class="exg exg2"><div class="exh2"><span class="lab exh">例句</span><span class="exc">' +
+      (xs.length > 1 ? '<button type="button" class="gbtn expl" data-seq="' + esc(xs.map((e, j) => aud(c.id, j + 1)).join(' ')) + '"' + sp + ' aria-label="连播 ' + xs.length + ' 句例句">' + SPK + '连播</button>' : '') +
+      '<button type="button" class="gbtn exslow" data-exslow aria-pressed="' + (opt.slow ? 'true' : 'false') + '"><span class="sw" aria-hidden="true"></span>慢速</button></span></div>' +
+      xs.map((e, j) => '<div class="ex"><div class="jp" lang="ja">' + rb(e[0]) + '</div><div class="exb"><button class="say" type="button" data-audio="' + esc(aud(c.id, j + 1)) + '"' + sp + ' aria-label="听例句 ' + (j + 1) + '">' + SPK + '</button></div><div class="zh">' + esc(e[1]) + '</div></div>').join('') + '</div>' : '';
+    const tip2 = c.tip ? '<div class="tip"><div class="lab">小提示</div><div>' + rb(c.tip) + '</div></div>' : '';
+    const xb2 = opt.noEx ? '' : exBlock(c.id);
+    if (opt.split) return '<div class="cb-l">' + head + mg + tip2 + relbox + '</div><div class="cb-r">' + exg2 + xb2 + '</div>';
+    return head + mg + exg2 + tip2 + relbox + xb2;
+  }
   // 每个例句旁边：喇叭（点一次播一次＝重播）、「慢」（0.75 倍）；例句下面：连播两句、慢速连播、重播（这张卡上次播的，照原来的速度）
   let exg = '';
   if ((c.ex || []).length) exg += '<div class="exg"><div class="lab exh">例句</div>';

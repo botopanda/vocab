@@ -1973,10 +1973,9 @@ html.focus-on #app[data-role="stu"] > main > .fbar .fcount small { font-size: 13
 html.focus-on #app[data-role="stu"] > main > .fbar .fcount b { font-weight: 700; }
 html.focus-on #app[data-role="stu"] > main > .fbar .fkeys { display: none; }
 html.focus-on #app[data-role="stu"] > main > .fbar .fkeys kbd { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; background: var(--surface); }
-/* 卡片正面：「还剩几个」放在卡片底部；词和提示在中间；翻面条下面一行小字 */
+/* 卡片正面：词和提示在中间（12-04：卡片底部的「还剩几个」和翻面条下面那行小字去掉了，进度看右上角） */
 html.focus-on .front .hint { margin-top: 2px; }
-.front .fleft { margin-top: auto; align-self: stretch; text-align: left; font-size: 13.5px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; }
-.bar .fh { text-align: center; font-size: 12px; color: var(--ink3); line-height: 1.3; }
+.front .hint:last-child { margin-bottom: auto; }
 .qtip { margin-top: -4px; }
 @media (max-width: 959px) {
   html.stu-app.focus-on { scroll-padding-top: calc(64px + env(safe-area-inset-top, 0px)); scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
@@ -2306,3 +2305,101 @@ html[data-theme="night"] .srow[aria-current="true"] .av { background: linear-gra
 .steps .stp.xopt .node { background: transparent; border: 1.5px dashed var(--line); color: var(--muted); }
 .xcard .xbtns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0 6px; }
 .xcard .xbtns .btn { min-height: 44px; }
+
+/* ══════════════════════════════════════════════════════════════
+   12-04 第二批「学新词和周测的节奏」（v=20261204a）：只用配色变量（四套配色跟着变），字不小于 12px，能点的不小于 44px
+   ══════════════════════════════════════════════════════════════ */
+/* 顶上的细进度条：学新词按 5 个一组、周测按 20 题一段画刻度；到了今天的量（完成卡）变绿 */
+html.focus-on #app[data-role="stu"] > main > .fbar .fprog { position: relative; }
+html.focus-on #app[data-role="stu"] > main > .fbar .fprog .ftk { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); }
+html.focus-on #app[data-role="stu"] > main > .fbar .fprog.full i { background: var(--green); }
+/* 停一下的那几页（这一组学完了、今天的目标完成了、本周的词都练过了、周测每 20 题）：卡片居中、点阵底；卡外两个按钮上下叠 */
+.card.nrest { align-items: center; justify-content: center; text-align: center; gap: 13px; padding: 24px 20px; border: 0; border-radius: 28px;
+  background-color: var(--surface); background-image: radial-gradient(circle, var(--dot) 1.2px, transparent 1.5px); background-size: 20px 20px; background-position: 8px 8px; box-shadow: var(--sh-card); }
+.card.nrest > * { background-color: var(--surface); box-shadow: 0 0 0 6px var(--surface); border-radius: 8px; max-width: 100%; }
+.card.nrest > .nic, .card.nrest > .ntag, .card.nrest > .ndots, .card.nrest > .nwords { box-shadow: none; }
+.card.nrest > .ndots, .card.nrest > .nwords { background-color: transparent; }
+.card.nrest > h2 { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.3; justify-content: center; text-align: center; }
+.nrest .nsub, .nrest > .muted { font-size: 15px; color: var(--muted); line-height: 1.6; }
+.nrest .nsub b { color: var(--ink); font-size: 19px; font-variant-numeric: tabular-nums; }
+.nrest .nsub2 { font-size: 13.5px; color: var(--ink3); line-height: 1.6; max-width: 300px; }
+.nrest .nic { flex: none; width: 76px; height: 76px; border-radius: 50%; background: var(--green); color: var(--surface); display: grid; place-items: center; }
+.nrest .nic svg { width: 36px; height: 36px; }
+.card.nrest > .ntag { font-size: 13px; font-weight: 700; color: var(--ai-d); background-color: var(--subtle); border-radius: 999px; padding: 3px 12px; }
+.ndots { display: flex; justify-content: center; gap: 6px; width: 100%; max-width: 300px; }
+.ndots i { flex: 0 1 40px; min-width: 8px; height: 8px; border-radius: 4px; background: var(--unlit); }
+.ndots i.on { background: var(--ai); }
+.ngoal .ndots i.on { background: var(--green); }
+.nwords { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 320px; }
+.nwords span { font-family: var(--jp); font-size: 16px; font-weight: 600; background: var(--subtle); border-radius: 10px; padding: 4px 10px; }
+.nwords span.ag { background: var(--warn-bg); color: var(--warn); }
+.bar.nbar { gap: 4px; }
+.bar.nbar .btn { min-height: 46px; }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--ai-d); box-shadow: none; }
+/* 本周的词都练过了：别的练法收进「更多练法」 */
+.nmore { align-self: stretch; text-align: left; }
+.nmore > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 6px; min-height: 44px; padding: 4px 12px; color: var(--muted); font-size: 13.5px; font-weight: 600; text-align: center; }
+.nmore > summary::-webkit-details-marker { display: none; }
+.nmore[open] > summary > span { display: inline-block; transform: rotate(180deg); }
+.nmore > .form { padding: 4px 2px 2px; }
+@media (max-width: 959px) {
+  html.focus-on #app[data-role="stu"] .card.nrest { min-height: max(260px, calc(100vh - 220px)); }
+  html.focus-on #app[data-role="stu"] > main.nb2 { padding-bottom: calc(130px + env(safe-area-inset-bottom, 0px)); }   /* 卡外两行按钮：正文底部按两行留白 */
+}
+@media (min-width: 960px) { html.focus-on .card.nrest { min-height: min(520px, calc(100vh - 240px)); } }
+/* 今天页：今天的任务做完了（绿条） */
+.box.tdone { flex-direction: row; align-items: center; gap: 12px; padding: 14px 16px; background: var(--ok-bg); border-color: transparent; }
+.box.tdone .tdi { flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--green); color: var(--surface); display: grid; place-items: center; }
+.box.tdone .tdi svg { width: 22px; height: 22px; }
+.box.tdone > div { min-width: 0; }
+.box.tdone b { display: block; font-size: 18px; line-height: 1.35; color: var(--ink); }
+.box.tdone > div > span { display: block; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+@media (max-width: 959px) and (max-height: 699px) {   /* 矮屏：收紧，第三步的按钮仍在底栏上沿之上 */
+  .box.tdone { padding: 8px 12px; gap: 10px; }
+  .box.tdone .tdi { width: 36px; height: 36px; }
+  .box.tdone .tdi svg { width: 19px; height: 19px; }
+  .box.tdone b { font-size: 16.5px; line-height: 1.3; }
+  .box.tdone > div > span { font-size: 13px; line-height: 1.4; }
+}
+/* 卡片背面：同汉字的词收成一行（原生 details，点开就是原来的三列格子） */
+.relbox { border: 1.5px dashed var(--line); border-radius: 15px; min-width: 0; }
+.relbox[open] { border-style: solid; }
+.relbox > summary.relf { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 14px; font-size: 14px; font-weight: 600; color: var(--ink); -webkit-tap-highlight-color: transparent; }
+.relbox > summary::-webkit-details-marker { display: none; }
+.relbox > summary.relf:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; border-radius: 13px; }
+.relf .rft { flex: none; }
+.relf .rfp { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--jp); font-weight: 500; color: var(--muted); font-size: 13.5px; }
+.relf .rfc { flex: none; margin-left: auto; color: var(--muted); font-size: 13px; }
+.relf .rfc i { font-style: normal; }
+.relbox:not([open]) .rfc .c, .relbox[open] .rfp, .relbox[open] .rfc .o { display: none; }
+.relbox > .rel { padding: 0 8px 8px; }
+.relbox .rfn { font-size: 12px; color: var(--ink3); margin: 0 6px 7px; }
+/* 卡片背面：例句上面一行「例句　连播　慢速」、每句一个喇叭 */
+.exg2 > .exh2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 0 16px; }
+.exg2 > .exh2 .exh { margin: 0; padding: 0; font-size: 12px; color: var(--muted); }
+.exg2 .exc { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.exg2 .exc .gbtn { min-height: 44px; padding: 0 13px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; background: var(--surface); color: var(--ink); }
+.exg2 .exc .gbtn svg { width: 15px; height: 15px; flex: none; }
+.exslow .sw { position: relative; display: inline-block; flex: none; width: 26px; height: 16px; border-radius: 8px; background: var(--unlit); cursor: inherit; }
+.exslow .sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 0.5px var(--line); transition: transform 0.15s ease; }
+.exslow[aria-pressed="true"] .sw { background: var(--ai); }
+.exslow[aria-pressed="true"] .sw::after { transform: translateX(10px); }
+.exg2 .ex { padding-top: 6px; padding-bottom: 8px; }
+.exg2 .ex .exb { justify-content: center; }
+.exg2 .ex .say { width: 44px; height: 44px; }
+.card.err-compact .relbox, .card.err-compact .exg2 { display: none; }
+/* 评分按钮的小字：「·」前面可以折行，两段各自不折 */
+.rate-btn .rate-sub { font-size: 12px; white-space: normal; line-height: 1.25; }
+.rate-btn .rate-sub > span { white-space: nowrap; }
+/* 周测：第 1 题上面的提醒、答错收起的选项、「答错了」和错词本一行、选好以后的一句、「马上到下一题…」倒计时 */
+.qfirst { font-size: 13px; line-height: 1.5; color: var(--muted); text-align: center; margin: -4px 0; }
+.opts.folded { gap: 6px; }
+.qrest { font-size: 13px; color: var(--ink3); padding: 0 4px; margin-top: -4px; line-height: 1.6; }
+.vrow { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.vrow .ibk { margin: 0; }
+.qchg { margin-top: -4px; }
+.btn.nadv { position: relative; overflow: hidden; }
+.btn.nadv i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: var(--surface); opacity: 0.22; transform-origin: left center; animation: nadvgo linear forwards; pointer-events: none; }
+.btn.nadv span { position: relative; }
+@keyframes nadvgo { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .btn.nadv i { animation: none; transform: scaleX(0.6); } }

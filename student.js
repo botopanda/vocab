@@ -93,6 +93,15 @@ const Stu = (() => {
   };
   const unsaved = new Map();                                           // 答案没能存进浏览器的试卷 → 属于哪一周（关页面前要提醒）
   let loadSeq = 0, loadOk = 0;                                         // 读取的请求编号：先发后到的旧回复不用
+  // ── 12-04 第二批「学新词和周测的节奏」（规格 §0）：下面这些只是显示用的内存状态，不上传、不接管返回键 ──
+  // nStop：学新词的停顿页（null／{k:'grp', ids 这一组的词, x 出停顿那一刻今天学了几个}／{k:'goal'} 今天的目标完成了）
+  // dayPend：已经读到服务器的新日子、可学生在卡片上所以先没换（存那个新日子）；在的时候新词照常存，但不数、不停
+  let nStop = null, dayPend = null;
+  // 周测：adv＝「马上到下一题」的倒计时凭据 {tid, i, stay, ms, at}，advT 它唯一的计时器；advGuard＝倒计时引起的那次前进的时刻（之后 400 毫秒内往前的动作不理）；
+  //   stay＝「这一次停留」的编号（每到一道题、每出一次节点页加 1）；qNode＝每 20 题的节点页（null 或边界题号 20、40……）
+  let adv = null, advT = 0, advGuard = 0, stay = 0, qNode = null;
+  const ADV_OK = 800, ADV_PICK = 500, ADV_GUARD = 400;
+  let freshTry = 0;   // 12-04（E2）：checkFresh 上次真的发出读取的时刻
 
   const cards = () => D.cards || [];
   // 12-01（全面检查 A6）：revBack＝每日复习这一遍里评了「不会」「不太确定」、放回队列的卡（词 → 卡）。服务器在评分的当下就把它排到明天了，
@@ -154,7 +163,9 @@ const Stu = (() => {
     if (ch) memAns.set(T.id, ans.slice());
     return ch;
   }
-  const draftSync = () => { if (T && !instant && !submitting && draftPull() && tab === 'test' && !PR && !document.querySelector('.modal')) render(); };
+  // 12-04（代码复查第 1 轮 8）：要重画的时候，「马上到下一题」的倒计时已经不成立了（比如另一个窗口把最后一道空题补上了）：先停掉——
+  //   不然界面已经是普通按钮，按右方向键第一下却只是在消费那个倒计时。不重画时（草稿核对还没回来等）不动它
+  const draftSync = () => { if (T && !instant && !submitting && draftPull() && tab === 'test' && !PR && !document.querySelector('.modal')) { if (adv && !advOk()) advStop(); render(); } };
   // 第 2 版：另一个窗口把这张卷的草稿删掉了＝那边交了卷（或者这张卷过期作废了）。这一页先不让再选、不再存草稿（不然一选就把已经交了的卷的草稿又写回浏览器），
   //   马上和服务器核对：已经交了→ newer 退出这张卷、清掉这一页留的答案、画出成绩；核对下来其实没交（草稿是被别的原因清掉的）→ 放开、把草稿存回去
   let tGone = null;
@@ -191,6 +202,7 @@ const Stu = (() => {
     const dayCh = !!(D && D.week && d.week && d.week.today !== D.week.today);
     D = d; lastSync = Date.now();
     cntSeen(d); optSeen(d);
+    if (dayPend && d.week && d.week.today >= dayPend) dayPend = null;   // 12-04（§2.1）：新的一天换到页面上了：之后学的新词照常数
     if (!(optWait() && stale)) stale = null;   // 12-03（第 3 版）：这一份数据没能解除「正在核对……」（它比标记还早发出）时，顶上的「重新读取」先留着，不冲掉
     if (dayCh) dDayReset();   // 第 2 版（B4）：换了一天：刷题页记着的「今天发了几题」是昨天的，清掉并重取（刷满的页面开着过夜，不会一直写「今天刷满了」）
     cardLate.clear();   // 12-01（A10）：整份换了，先记着的新内容不用了
@@ -277,10 +289,11 @@ const Stu = (() => {
     for (const hk of Object.keys(map)) if (map[hk] === sid) {
       const h = hk.slice(1);
       for (const pre of ['vocab_rmark_', 'vocab_rdone_', 'vocab_seen1_']) lsMove(pre + h + '_', pre + G + '_');
-      for (const pre of ['vocab_lsset_', 'vocab_qfset_', 'vocab_qfmk_', 'vocab_qfpos_']) lsMerge(pre + h + '_', pre + G + '_', pre === 'vocab_qfpos_');
+      for (const pre of ['vocab_lsset_', 'vocab_qfset_', 'vocab_qfmk_', 'vocab_qfpos_', 'vocab_cardui_']) lsMerge(pre + h + '_', pre + G + '_', pre === 'vocab_qfpos_');   // 12-04：卡片的两个偏好（同汉字的词开着没有、慢速）也跟着学生走；当天记录（vocab_today_）不合并
     }
     PMK = 'vocab_rmark_' + G + '_'; PRD = 'vocab_rdone_' + G + '_'; PSEEN = 'vocab_seenq_' + G; PSEEN1 = 'vocab_seen1_' + G + '_';
     K_LS = 'vocab_lsset_' + G + '_'; K_QF = 'vocab_qfset_' + G + '_'; K_POS = 'vocab_qfpos_' + G + '_'; K_MK = 'vocab_qfmk_' + G + '_';
+    K_UI = 'vocab_cardui_' + G + '_'; K_DAY = 'vocab_today_' + G + '_';
   }
   function start(d) { grpUse(d); $('app').dataset.role = 'stu'; document.documentElement.classList.add('stu-app'); if (!Number.isFinite(d._rq)) d._rq = ++rgSent; apply(d); resetQueue(); render(); flushMarks(); flushRound(); seenRetry(); rkResume(); }   // 上次没确认的打卡、复习本轮的进度、没报上的「看过」：打开页面就补；11-27：标上学生页（手机宽度时页签放到最下面）；第 41 步（第 3 版）：没确认的改文字接着核对
   // 读取一次：比后面发出的请求还晚回来的、比页面上已经显示的日期或周还旧的，都不用（返回 null）
@@ -301,14 +314,19 @@ const Stu = (() => {
   // 12-03（第 3 版）：optLoad＝解除「正在核对……」用的读取：有等待上限，在路上时记着（optFly）。reload 的第三个参数 opt＝这一次是这种读取
   async function optLoad() { optFly++; try { return await load(OPT_TMO); } finally { optFly--; } }
   async function reload(failMsg, bg, opt) {
-    const v0 = bg ? view() : null;
+    const v0 = bg ? view() : null, my0 = loadSeq + 1;   // 12-04（§6.1）：my0＝这一次读取的编号（load 一进去就同步地 ++loadSeq）
     try {
       const d = await (opt ? optLoad() : load());
       if (d) { if (!bg) { apply(d); resetQueue(); render(); } else if (view() !== v0) applyData(d, true); else newer(d); }
       else if (opt && optWait() && tab === 'test' && !T && !PR) render();   // 读回来的不能用（被更晚的读取顶掉、比页面旧）而按钮还灰着：重画，灰按钮旁边会有「重新读取」（optRetry）
       return true;
     }
-    catch (e) { if (bg) return false; stale = (failMsg || '重新读取没成功') + '（' + e.message + '）'; render(); return false; }
+    catch (e) {
+      if (bg) return false;
+      // 12-04（§6.1，学考分开留下的第 1 条）：这次有等待上限的读取超时了，可比它晚发出的读取已经落地、灰按钮也已经解除——不挂「…重新读取词单没成功」
+      if (opt && loadOk > my0 && !optWait()) { if (tab === 'test' && !T && !PR) render(); return true; }
+      stale = (failMsg || '重新读取没成功') + '（' + e.message + '）'; render(); return false;
+    }
   }
   function resetQueue() {
     if (revStale) { revStale = false; revPrune(D.week.today); }   // 第 39 步：后台读到了新的一天（只换了数据）：换学习方式时才清以前日子的「今天复习过的」（新的一天已经评过的留着）
@@ -318,6 +336,7 @@ const Stu = (() => {
     qWk = D && D.week ? D.week.id : null;   // 第 3 版（B1）：这一队卡是哪一周的（评分时带给服务器核对，见 rate）
     revBack.clear();   // 12-01（A6）：换了一遍，上一遍放回来的卡不留
     qSeen = false;   // 11-28 第二批：队列重排了，今天页回到「开始」（只是显示）
+    nStop = null;    // 12-04：队列重排了，停顿页不留
   }
   // 12-01（A10）：离开那张卡的背面以后，把先记着的新内容换上（学习状态那四项不动：它们另有更新的路）
   function lateFlush() {
@@ -360,7 +379,8 @@ const Stu = (() => {
     //   · 换周、学生在卡片上：回今天页并提示（不原地换成另一周的卡）；
     //   · 只是换日（还是这一周）、学生在每日复习／本周词单的卡片上（正面、背面都算）：这一页先不动（评分照常能存），等他退出卡片再重新读一次。
     //     复习本轮（回顾周）换日不换卡，照原来的马上更新、提示「点这里接着复习」
-    if ((weekChanged || dayChanged) && saving) { dueLater(15000); return 'defer'; }
+    // 12-04（§2.1）：新的一天先没换到页面上（dayPend）：在这期间学的新词照常存，但不算进「今天」、不出停顿页和目标页
+    if ((weekChanged || dayChanged) && saving) { if (dayChanged) dayPend = d.week.today; dueLater(15000); return 'defer'; }
     if (weekChanged) {
       if (T && T.week !== d.week.id) {
         // 第 3 版：服务器已经确认换周了，手上这张卷是上一周的——
@@ -375,7 +395,7 @@ const Stu = (() => {
       mode = 'new'; RD = null; revDone = new Map(); apply(d); resetQueue(); render(); return;
     }
     if (dayChanged) {
-      if (focusKind() === 'card' && mode !== 'round') { dueLater(60000); return 'defer'; }
+      if (focusKind() === 'card' && mode !== 'round') { dayPend = d.week.today; dueLater(60000); return 'defer'; }
       apply(d); if (!T) { resetQueue(); render(); }
       toast('新的一天，今天的复习和任务已经更新');
       if (mode === 'round' && RD && RD.week === d.week.id && RD.v39 && RD.sday !== d.week.today) { RD.newDay = true; if (!T && !onBack()) render(); }   // 第 39 步：这一轮的卡是以前的日子取的：复习本轮上面提示「点这里接着复习」（学生点了才重新取卡）
@@ -418,6 +438,9 @@ const Stu = (() => {
     //   （锁屏、切到别的应用两三分钟正好跨过宽限结束，切回来马上核对；不用等闹钟）
     const gOver = !!(D.week && D.week.grace && D.week.gend) && Date.now() >= Date.parse(D.week.gend);
     if (!force && !gOver && tokyoToday() === D.week.today && Date.now() - lastSync < 5 * 60 * 1000) return 'skip';
+    // 12-04（E2）：设备的钟比服务器快、又在宽限末段时，gOver 一直为真：每次切回前台都会读一次——这条免跳过的路 30 秒内只读一次（闹钟 dueTry 是 force，不受影响）
+    if (!force && gOver && Date.now() - freshTry < 30000) return 'skip';
+    freshTry = Date.now();
     syncing = true;
     let d; try { d = await load(); } catch (e) { syncing = false; return 'fail'; }
     syncing = false; return d && newer(d) === 'defer' ? 'defer' : 'ok';
@@ -458,7 +481,7 @@ const Stu = (() => {
   function leftNote() {
     const w = D && D.week; if (!w || w.waiting || w.grace || w.today < w.start) return '';
     const lf = weekDlMs(w.end) - Date.now(); if (!(lf > 0 && lf <= WK_SOON)) return '';
-    const open = (D.tests || []).some(x => !x.done && !tNone(x));
+    const open = (D.tests || []).some(x => !x.done && !tSkip(x));   // 12-04（E5）：「正在核对」的那一场也算
     return '<div class="note wkleft" id="wkleft">本周还剩 <b>' + leftTxt(lf) + '</b>：' + dlTxt(w.end) + ' 截止' + (open ? '，这周的测验要在这之前开考' : '') + '。</div>';
   }
   setInterval(() => {
@@ -508,11 +531,13 @@ const Stu = (() => {
     else if (tab === 'listen' || tab === 'flash') body = lqHTML();
     else body = mapHTML();
     const fk = focusKind();
+    if (nStop && !(fk === 'card' && mode === 'new')) nStop = null;   // 12-04：已经不在本周词单的卡片上（离开卡片的各条路）：停顿页不留
     // 这一队列进卡片看过了（今天页之后写「接着…」）。11-28 第三批（第二批复查第 2 轮建议 1）：每日复习只在确实显示一张词卡时才算——
     //   后台重读先到、本机停在正面时队列重排成空，画的是空队列的完成卡，不能把 qSeen 置真（不然点 × 回今天页会多出「这一轮的小结」）；本机评完最后一张时沿用已有标记
     if (fk === 'card' && (mode !== 'rev' || queue.length > 0)) qSeen = true;
     document.documentElement.classList.toggle('focus-on', !!fk);   // 专心模式：顶上一行和底栏收起（样式表），main 最上面是 × 和进度
-    $('app').innerHTML = header() + '<main class="wrap"' + uiAttrs(fk) + '>' + (fk ? fbarHTML(fk) : '') + (stale ? '<div class="warnbox">' + esc(stale) + ' <button class="gbtn" data-act="reload">重新读取</button></div>' : '') + body + '</main>';
+    const nb2 = fk && body.includes('<div class="bar one nbar">') ? ' nb2' : '';   // 12-04：卡外两个按钮上下叠（停顿页、目标页、本周学完、节点页）：手机上正文底部按两行按钮留白
+    $('app').innerHTML = header() + '<main class="wrap' + nb2 + '"' + uiAttrs(fk) + '>' + (fk ? fbarHTML(fk) : '') + (stale ? '<div class="warnbox">' + esc(stale) + ' <button class="gbtn" data-act="reload">重新读取</button></div>' : '') + body + '</main>';
     if (tab === 'test' && T && instant) needRes();
     if (!TY && !tyBusy && $('tybox') && tyHere()) tyLoad();   // 11-28：测验页画出了各题型正确率，可手上一次都没读过、也没在读：读一次（读失败时 TY 里留着出错的说明，不会一直重读）
     if (PR) prSeen();
@@ -528,14 +553,16 @@ const Stu = (() => {
   function uiAttrs(fk) {
     const a = [];
     if (fk) a.push(['fk', fk]);
-    if (fk === 'card') a.push(['mode', mode], ['wid', queue[0] || ''], ['face', !queue.length ? 'done' : goalStop() ? 'goal' : flipped ? 'back' : 'front']);
-    if (fk === 'quiz') a.push(['tid', T.id], ['qi', qi]);
+    // 12-04：rest＝学新词每 5 个停一下的那一页；goal 也包括学新词「今天的目标完成了」那一页
+    //   left＝这一队还剩几张（12-04：卡片底下那条「还剩几个」去掉了，复习本轮右上角在目标没到时写「今天还差」，测试从这里读队列还剩几张）
+    if (fk === 'card') a.push(['mode', mode], ['wid', queue[0] || ''], ['face', !queue.length ? 'done' : goalStop() ? 'goal' : nStop ? (nStop.k === 'grp' ? 'rest' : 'goal') : flipped ? 'back' : 'front'], ['left', queue.length]);
+    if (fk === 'quiz') { a.push(['tid', T.id], ['qi', qi]); if (qNode !== null) a.push(['node', qNode]); if (adv && advOk()) a.push(['adv', '1']); }   // 12-04：节点页、「马上到下一题…」倒计时
     if (fk === 'prac') a.push(['pid', PR.id], ['pqi', PR.qi]);
     return a.map(([k, v]) => ' data-ui-' + k + '="' + esc(String(v)) + '"').join('');
   }
   // 专心模式最上面那一条：×（回到今天／退出测验／结束这组练习）、细进度条（0～100 的整数：队列空了才 100，还有卡最多 99）、文字、电脑上的键位说明
   function fbarHTML(fk) {
-    let lab = '', cnt = '', p = 0, xl = '', keys = '';
+    let lab = '', cnt = '', p = 0, xl = '', keys = '', full = false, tk = [];   // 12-04：full＝进度条变绿；tk＝刻度的位置（百分比）
     const pc = (left, all) => !queue.length ? 100 : Math.max(0, Math.min(99, Math.floor((1 - left / Math.max(1, all)) * 100)));
     if (fk === 'card') {
       xl = '回到今天'; keys = '<kbd>空格</kbd> 翻面 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 评分 · <kbd>Esc</kbd> 回今天';
@@ -545,18 +572,31 @@ const Stu = (() => {
         lab = '复习本轮'; cnt = g && g.target > 0 && g.today < g.target ? '今天还差 ' + (g.target - g.today) : '还剩 ' + queue.length;
         p = pc(queue.length, Math.max(queue.length, RD ? RD.cards.length : 0));
       } else if (mode === 'all') { lab = '再过一遍'; cnt = '还剩 ' + queue.length; p = pc(queue.length, cards().length); }
-      else { const tc = todayCalc(); lab = '本周词单'; cnt = tc.left > 0 ? '今天还差 ' + tc.left : tc.notYet ? '今天目标完成' : '还剩 ' + queue.length; p = pc(todo().length, tc.tot); }
+      else {
+        // 12-04（§2.1）：本周词单写「今天 X / Y」（X＝这台设备今天第一次学的新词个数，Y＝X＋今天还差的，不小于 0），按 5 个一格画刻度；
+        //   队列空了（完成卡）写「练过 / 总数」、绿条；只剩要再练的照旧「还剩 N」；今天开始前已经超过目标（Y＝0）只写「今天学了 X 个」
+        const tc = todayCalc(); lab = '本周词单';
+        if (!queue.length) { cnt = tc.done + ' / ' + tc.tot; p = 100; full = true; }
+        else if (tc.notYet === 0) { cnt = '还剩 ' + queue.length; p = pc(todo().length, tc.tot); }
+        else {
+          const X = dayX(), Y = dayY(tc);
+          if (Y > 0) { cnt = '今天 ' + X + ' / ' + Y; p = Math.min(100, Math.floor(X * 100 / Y)); full = X >= Y; const G = Math.ceil(Y / 5); if (G >= 2 && G <= 12) for (let i = 1; i < G; i++) tk.push(i * 500 / Y); }
+          else { cnt = '今天学了 ' + X + ' 个'; p = 100; }
+        }
+      }
     } else if (fk === 'quiz') {
       const n = T.items.length, x = byTid(T.id) || (T.kind !== 'extra' ? (D.tests || []).find(y => y.kind === T.kind) : null);   // 12-02：先按卷号；追加测只按卷号
       xl = '退出测验'; keys = '<kbd>1–4</kbd> 选 · <kbd>←</kbd> <kbd>→</kbd> 换题 · <kbd>Esc</kbd> 退出';
-      lab = x ? tName(x) : (KN[T.kind] || '测验'); cnt = (qi + 1) + ' / ' + n; p = Math.round(ans.filter(a => a !== null).length * 100 / n);
+      // 12-04（§5.6）：进度＝答过的题（qDone）÷ 题数；40 题以上（最多 12 段）每 20 题一格刻度
+      lab = x ? tName(x) : (KN[T.kind] || '测验'); cnt = (qi + 1) + ' / ' + n; p = Math.round(answeredN() * 100 / n);
+      if (n >= 40 && Math.ceil(n / 20) <= 12) for (let b = 20; b < n; b += 20) tk.push(b * 100 / n);
     } else {
       const n = PR.items.length;
       xl = '结束这组练习'; keys = '<kbd>1–4</kbd> 选 · <kbd>Esc</kbd> 结束';
       lab = PR.title; cnt = Math.min(PR.qi + 1, n) + ' / ' + n; p = Math.round(PR.res.filter(Boolean).length * 100 / n);
     }
     return '<div class="fbar"><button type="button" class="fx" data-act="fx" aria-label="' + xl + '">×</button>' +
-      '<div class="fprog" role="progressbar" aria-label="进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p + '"><i style="width:' + p + '%"></i></div>' +
+      '<div class="fprog' + (full ? ' full' : '') + '" role="progressbar" aria-label="进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p + '"><i style="width:' + p + '%"></i>' + tk.map(x => '<span class="ftk" style="left:' + (+x.toFixed(2)) + '%"></span>').join('') + '</div>' +
       '<div class="fcount"><small>' + esc(lab) + '</small> <b>' + esc(cnt) + '</b></div><div class="fkeys" aria-hidden="true">' + keys + '</div></div>';
   }
   // 11-27：手机宽度时学习卡正面的高度跟着屏幕走：页面在最上面时，卡片下边停在「翻面看答案」那一条上面（最矮 150、最高 296 像素；词长、内容多时卡片自然变高），
@@ -716,6 +756,8 @@ const Stu = (() => {
   // 第 3 版（A5）：这一场按手上的数是「没有可考的词」（cnt＝0），可这一页刚学出了新词、题数还没重取（cntAt）——先不下「不用考」的结论：
   //   进测验页时重取一次（见点页签那里），取回来以前测验页写「正在核对……」
   const tWait = x => !!cntAt && tNone(x) && Number.isInteger(x.cnt) && tParts(x).some(p => p !== 'week');
+  // 12-04（E5）：真正不用考（没有可考的词、也不在「正在核对」）。和 tWait 互斥：别处写「不用考」、不画、不算必考，都用它
+  const tSkip = x => tNone(x) && !tWait(x);
   // 12-01（B1）：这一周已经到点（服务器的今天已经过了这一周的最后一天）：只有宽限里才会看到——截止前开了考的那一场可以答完交卷，别的不能再开考
   const wkPast = () => !!(D && D.week && !D.week.waiting && D.week.today > D.week.end);
   // 12-01（A12）→ 第 2 版：带过来的词统一叫「上周带来」（和老师端一个叫法、一个数）。带来的原因有好几种——上周答错、上周没考周测、没学所以没考、
@@ -754,10 +796,16 @@ const Stu = (() => {
     const grp = f => [cs.filter(f).length, cs.filter(c => f(c) && c.done).length];
     const [nn, nd] = grp(isN), [cn, cd] = grp(isC), [en, ed] = grp(isE);
     const tot = cs.length, done = doneN(), notYet = cs.filter(c => !c.done).length, againN = cs.filter(c => c.done && c.again).length, okN = done - againN;
+    // 12-04（代码复查第 2 轮 1）：「练过」分成两个数，各管各的——
+    //   gdone：只给「今天的目标」用（今天还差几个 left、右上角的分母、目标过线、今天页「今天目标」那一行、绿条里「今天的量做完了」那一半）：
+    //     这一页知道的本周已练的词 ∪ 当天记录里（这台设备今天学的，另一个标签页刚学的也在）属于本周词单的词，同一个词只算一次（第 1 轮第 1 条）；
+    //   done、notYet、各组「练过」……：本周的数只看这一页知道的（另一个标签页刚学的词，这一页不知道它要不要再练，重新读取一次才算进来）。
+    //   unk：另一个标签页练过、这一页还不知道结果的词（今天页绿条用：见 todayDone）
+    const rid = new Set(dayRec().ids), gdone = cs.filter(c => c.done || rid.has(c.id)).length, unk = cs.filter(c => !c.done && rid.has(c.id)).length;
     // 12-01（B2）：周四以后自己注册的第 1 周（已经延长到下周日）：每天的目标从注册那天起算（week.from），不从周一算
     const d0 = typeof w.from === 'string' && w.from > w.start && w.from <= w.today ? w.from : w.start;
     const days = Math.max(1, num(D.cfg.days, 5)), per = Math.ceil(tot / days), di = Math.min(days, Math.max(1, dayN(d0, w.today) + 1));
-    const goal = Math.min(tot, per * di), left = Math.max(0, goal - done);
+    const goal = Math.min(tot, per * di), left = Math.max(0, goal - gdone);   // 12-04（代码复查第 2 轮 1）：今天还差几个按 gdone 算
     const g = !L && !wait ? rgNow() : null, gLeft = g ? Math.max(0, g.n - g.before - g.today) : 0, r0 = !L && !wait && noRound();
     const srs = !!D.cfg.srsOn;
     const dz = D.tday && Number.isInteger(D.tday.rev) ? D.tday.rev : null, rl = (D.review || []).length, rvLeft = revLeft().length;
@@ -765,7 +813,7 @@ const Stu = (() => {
     const ck = (D.tday && Number.isInteger(D.tday.chk) ? D.tday.chk : 0) + (D.review || []).filter(c => c.chk).length;
     const ckLeft = revLeft().filter(c => c.chk).length;
     const exam = allTests().find(y => y.started && !y.done) || null;   // 第一场考到一半的（examOpen 只给真假）；12-02：没交的追加测也算
-    return { w, L, wait, nn, nd, cn, cd, en, ed, tot, done, notYet, againN, okN, per, di, goal, left, g, gLeft, r0,
+    return { w, L, wait, nn, nd, cn, cd, en, ed, tot, done, gdone, unk, notYet, againN, okN, per, di, goal, left, g, gLeft, r0,
              srs, dz, rl, rvLeft, total, doneRv, ck, ckLeft, canMore: canMore(), exam, errN: errN() };
   }
   // 周型：wait 还没开始／L 学新词／L0 学新词周但没有词／R0 回顾周本轮没有词／Rx 回顾周没有目标（数据库还没跑第 39 步）／Rn 不分天／Rt 有每天的目标
@@ -808,7 +856,9 @@ const Stu = (() => {
       else rows.push(['今天复习', TC.total ? TC.total + ' 个' + ckTxt : '今天没有要复习的', TC.total ? '做了 ' + TC.doneRv + (TC.rvLeft ? '，还剩 ' + TC.rvLeft : '') : '']);
     }
     (D.tests || []).forEach(x => {
-      if (tNone(x)) { rows.push([tName(x), noRev(x) ? '本轮没有可复习的词，不用考' : '这次没有可考的词，不用考', '']); return; }   // 12-01（A5）：没有题的那一场（含学新词周一个词都没有）
+      // 12-04（E5）：刚学出新词、这一场正在核对：不写「不用考」（和今天页步骤那一行同一句）
+      if (tWait(x) && !wkPast()) { rows.push([tName(x), '正在核对……', '刚学了新词，点「去测验」核对这一场现在有没有可考的词']); return; }
+      if (tSkip(x)) { rows.push([tName(x), noRev(x) ? '本轮没有可复习的词，不用考' : '这次没有可考的词，不用考', '']); return; }   // 12-01（A5）：没有题的那一场（含学新词周一个词都没有）
       const st = x.done ? '已交卷：' + num(x.score) + '/' + num(x.total) + ' ' + (x.passed ? '及格' : x.manual ? '老师放行' : '没及格' + failGap(x)) : x.started ? '考到一半，还没交卷' : '还没开考';
       rows.push([tName(x), st, x.at ? md(x.at) + ' 开考' + (x.sub ? '，' + md(x.sub) + ' 交卷' : '') : wkPast() ? '本周已经截止，这一场不能再开考' : dlTxt(w.end) + ' 前考完（到点自动进入下一周）']);   // 12-01（B1）：截止写这台设备当地的时刻
     });
@@ -818,7 +868,7 @@ const Stu = (() => {
       (xt.tests || []).forEach(x => rows.push([tName(x), x.done ? '已交卷：' + num(x.score) + '/' + num(x.total) + ' ' + (x.passed ? '及格' : x.manual ? '老师放行' : '没及格') : '考到一半，还没交卷', x.at ? md(x.at) + ' 开考' + (x.sub ? '，' + md(x.sub) + ' 交卷' : '') : '']));
       if (!(xt.tests || []).some(x => !x.done) && L > 0 && !wkPast()) rows.push(['追加的词', L + ' 个还没考' + (L > C ? '（其中 ' + (L - C) + ' 个还没学）' : ''), '学过但到截止还没考的，会排进后面的词单']);
     }
-    const tl = (D.tests || []).filter(x => !tNone(x));
+    const tl = (D.tests || []).filter(x => !tSkip(x));   // 12-04（E5）：「正在核对」的那一场也算
     if (tl.length) { const nd = tl.filter(x => x.done).length; sum += ' · 测验 ' + (nd === tl.length ? '都考完了' : nd + '/' + tl.length); }
     return { title: TC.L ? '本周任务明细' : '回顾周任务明细', sum,
       html: '<div class="tsum">' + sum + '</div><div class="tk">' + rows.map(([a, b, c]) => '<div class="tkr"><span class="tka">' + esc(a) + '</span><span class="tkb">' + b + '</span>' + (c ? '<span class="tkc">' + esc(c) + '</span>' : '') + '</div>').join('') + '</div>' };
@@ -877,20 +927,23 @@ const Stu = (() => {
     // ③ 每场测验：只导航到「测验」页签（开考只在测验页按原场次、原顺序）
     const un = unlearned().length;
     (D.tests || []).forEach((x, i, a) => {
-      if (tNone(x)) return;   // 12-01（A5）：没有可考的词的那一场不画（含学新词周一个词都没有的「周测 · 0 题」）
-      const parts = x.parts || [x.kind], pre = a.slice(0, i).find(y => !y.done && !tNone(y)) || null;   // 前面没有题的场次不算「没考完」
+      if (tSkip(x)) return;   // 12-01（A5）：没有可考的词的那一场不画（含学新词周一个词都没有的「周测 · 0 题」）；12-04（E5）：「正在核对」的照画（见下）
+      const parts = x.parts || [x.kind], pre = a.slice(0, i).find(y => !y.done && !tSkip(y)) || null;   // 前面没有题的场次不算「没考完」
       const preTxt = pre ? '；先考完「' + tName(pre) + '」' : '';
+      // 12-04（§3.2）：每一行带上这一场（tx），今天页按它判断「去测验」蓝不蓝
       const bs = [{ tab: 'test', t: '去测验' }], id = 'st-t-' + x.kind;
-      if (x.done) rows.push({ id, done: true, title: tName(x) + ' · 考完了', sub: num(x.score) + '/' + num(x.total) + ' ' + (x.passed ? '及格' : x.manual ? '老师放行' : '没及格' + failGap(x)) + (x.sub ? ' · ' + md(x.sub) + '交卷' : ''), btns: bs });
-      else if (x.started) rows.push({ id, done: false, title: tName(x) + ' · 考到一半', sub: '还没交卷；去「测验」点「接着考」' + (S43() ? '' : preTxt), btns: bs });   // 12-02：开了没交的卷随时能接着考，不写「先考完……」；12-03：按「库到了第 43 步」判断（回顾周没有 xt 也一样），和测验页同一个条件
-      else if (wkPast()) rows.push({ id, done: false, title: tName(x) + ' · 本周已经截止', sub: '这一场没有开考，不能再考了', btns: [] });   // 12-01（B1）：宽限里
-      else if (tYet(x)) rows.push({ id, done: false, title: tName(x) + ' · 学过的词才考', sub: '本周的词还没学：先学，学过的这次才考 · ' + dlTxt(TC.w.end) + ' 前考完' + preTxt, btns: bs });
+      if (x.done) rows.push({ id, tx: x, done: true, title: tName(x) + ' · 考完了', sub: num(x.score) + '/' + num(x.total) + ' ' + (x.passed ? '及格' : x.manual ? '老师放行' : '没及格' + failGap(x)) + (x.sub ? ' · ' + md(x.sub) + '交卷' : ''), btns: bs });
+      else if (x.started) rows.push({ id, tx: x, done: false, title: tName(x) + ' · 考到一半', sub: '还没交卷；去「测验」点「接着考」' + (S43() ? '' : preTxt), btns: bs });   // 12-02：开了没交的卷随时能接着考，不写「先考完……」；12-03：按「库到了第 43 步」判断（回顾周没有 xt 也一样），和测验页同一个条件
+      else if (wkPast()) rows.push({ id, tx: x, done: false, title: tName(x) + ' · 本周已经截止', sub: '这一场没有开考，不能再考了', btns: [] });   // 12-01（B1）：宽限里
+      // 12-04（E5）：刚学出新词、这一场正在核对：不当「不用考」不画，写清点「去测验」核对
+      else if (tWait(x)) rows.push({ id, tx: x, done: false, title: tName(x) + ' · 正在核对', sub: '刚学了新词，点「去测验」核对这一场现在有没有可考的词', btns: bs });
+      else if (tYet(x)) rows.push({ id, tx: x, done: false, title: tName(x) + ' · 学过的词才考', sub: '本周的词还没学：先学，学过的这次才考 · ' + dlTxt(TC.w.end) + ' 前考完' + preTxt, btns: bs });
       else {
         // 12-02（学考分开）：追加过、开考时要选范围的那一场不写死全量题数；没学的词分开说（「挪到下周」只说原来的词）
         const sp = XT() && parts.includes('week') && num(XT().extra) > 0 ? unSplit() : null;
         const unTxt = !parts.includes('week') ? '' : sp ? (sp.b ? ' · 还有 ' + sp.b + ' 个没学的词，' + (D.cfg.untaught === 'next' ? '这次不考，挪到下周' : '这次也会考') : '') + (sp.x && D.cfg.untaught === 'next' ? ' · 还有 ' + sp.x + ' 个追加的词没学，这次不考' : '')
           : un ? ' · 还有 ' + un + ' 个没学的词，' + (D.cfg.untaught === 'next' ? '这次不考，挪到下周' : '这次也会考') : '';
-        rows.push({ id, done: false, title: tName(x) + ' · ' + (canPick(x) ? '开考时选范围' : tCount(x)),
+        rows.push({ id, tx: x, done: false, title: tName(x) + ' · ' + (canPick(x) ? '开考时选范围' : tCount(x)),
           sub: (parts.includes('review') ? '考这一轮学过的词 · ' : '') + '及格线 ' + num(x.pass, 95) + '% · ' + (D.cfg.instant === true ? '当场判对错' : '交卷后看对错') + ' · ' + dlTxt(TC.w.end) + ' 前考完' + unTxt + preTxt, btns: bs });
       }
     });
@@ -931,6 +984,35 @@ const Stu = (() => {
     const from = c.src === 'carry' ? '<span class="chip warn">' + CARRY + '</span>' : c.src === 'extra' ? '<span class="chip">追加</span>' : '';
     return '<button type="button" class="wc' + (s[0] ? ' ' + s[0] : '') + '" data-wid="' + esc(c.id) + '" aria-label="' + esc(c.w) + '，' + s[1] + '，点一下从这个词开始练"><b lang="ja">' + esc(c.w) + '</b><span class="tags"><span class="chip' + (s[0] ? ' ' + s[0] : '') + '">' + s[1] + '</span>' + from + '</span></button>';
   };
+  // ── 12-04（第二批节奏 §3）：今天页的绿条「今天的任务做完了」、测验那一行按钮的颜色 ──
+  // 周末＝离服务器截止日不超过 1 天（延长的第 1 周只算最后那个周末；宽限里也为真，那时只有能交卷的入口）
+  const wkLate = () => !!(D && D.week && !D.week.waiting && dayN(D.week.today, D.week.end) <= 1);
+  // 「去测验」什么时候蓝：本周的词全学完（还有要再练的不算）／本轮都复习过了，或者到了周末；L0、R0、Rx 照原来的推荐方式（蓝）
+  const testBlue = (TC, wk) => wk === 'L' ? (TC.notYet === 0 && TC.againN === 0) || wkLate() : wk === 'Rt' || wk === 'Rn' ? TC.gLeft === 0 || wkLate() : true;
+  // 绿条：只用 todayCalc 已有的数。返回 null（不出）或 {all 全都做完了, txt 那一行小字}
+  function todayDone(TC, wk) {
+    if (wk !== 'L' && wk !== 'Rt' && wk !== 'Rn') return null;
+    if (TC.srs && TC.rvLeft !== 0) return null;                       // 今天到期的复习没做完
+    const L = wk === 'L';
+    // 12-04（代码复查第 2 轮 1）：这一页「还没练」的词其实都在另一个标签页练过了，可这一页不知道它们要不要再练（要再练就不算做完）：
+    //   先不说「做完了」，等读回来（离开卡片、回到前台照旧会读）再说
+    if (L && TC.unk > 0 && TC.unk === TC.notYet) return null;
+    const goal = L ? TC.left === 0 && !(TC.notYet === 0 && TC.againN > 0)   // 都练过一遍、还有要再练的：那一步没打勾，不算
+      : wk === 'Rt' ? TC.gLeft === 0 || TC.g.target === 0 || TC.g.today >= TC.g.target : TC.gLeft === 0;
+    if (!goal || TC.exam) return null;                                // 有开了没交的卷（含追加测）：顶上照旧有「去测验」提示条
+    const must = (D.tests || []).filter(x => !tSkip(x)), open = must.filter(x => !x.done);   // 必考场次（可选的追加测不算）；不用 revT()
+    if (wkLate() && open.length) return null;                         // 周末：必考的都考完才算
+    const words = L ? TC.notYet === 0 && TC.againN === 0 : TC.gLeft === 0, all = words && !open.length;
+    const S = D.stats ? '，连续打卡 ' + num(D.stats.streak) + ' 天' : '', X = L ? dayX() : 0;
+    let txt;
+    if (!words) txt = L ? (X > 0 ? '学了 ' + X + ' 个新词' + S : '今天的目标完成了' + S) + '。可以收工，明天见。' : '今天的复习本轮目标完成了' + S + '。可以收工，明天见。';
+    else {
+      const res = x => num(x.score) + '/' + num(x.total) + ' ' + (x.passed ? '及格' : x.manual ? '老师放行' : '没及格');
+      txt = (L ? '本周的词都学过了' : '本轮的词都复习过了') + (open.length ? (open.length === 1 ? '。' + tName(open[0]) + '在 ' + dlTxt(TC.w.end) + ' 前考完就行。' : '。还有 ' + open.length + ' 场测验，' + dlTxt(TC.w.end) + ' 前考完就行。')
+        : must.length === 1 ? '，' + tName(must[0]) + '也考完了（' + res(must[0]) + '）。' : must.length > 1 ? '，这周的 ' + must.length + ' 场测验也考完了。' : '。');
+    }
+    return { all, txt };
+  }
   function todayHTML() {
     const TC = todayCalc(), w = TC.w;
     if (TC.wait) return '<div class="today" data-wk="wait"><div class="box"><h2 tabindex="-1">还没开始</h2><div class="muted">第 1 周从 ' + md(w.start) + ' 开始，到时候再来。</div></div></div>';
@@ -963,11 +1045,24 @@ const Stu = (() => {
       foot = W ? '' : '<div class="hf-b">' + taskB + '</div>';
     }
     const now = rows.findIndex(r => !r.done && r.btns.length && !r.opt);   // 12-02：追加词那一行是可选的，不当「现在这一步」
-    const btnH =(x, main, j) => x.tab ? '<button type="button" class="btn' + (main ? ' main' : '') + '" data-tab="' + x.tab + '">' + x.t + '</button>'
-      : '<button type="button" class="btn' + (main ? ' main' : j === 0 ? ' tint' : '') + '" data-act="' + x.a + '"' + (x.m ? ' data-m="' + x.m + '"' : '') + x.x + '>' + x.t + '</button>';
+    // 12-04（§3.2）：推荐顺序（now、.now 样式）照旧；测验那一行的「去测验」单独判——考到一半，或者该蓝（testBlue）而且现在开得了考（!tYet），才是蓝的；
+    //   全做完（td.all）一律灰。别的行：没有绿条照旧（现在这一步的第一个蓝、其余第一个 tint），有绿条一律灰。追加那一行（opt）永远不蓝
+    const td = todayDone(TC, wk), tb = testBlue(TC, wk);
+    // 12-04（代码复查第 1 轮 7）：先找考到一半的必考场次（蓝）；没有的话——而且没有别的开了没交的卷（比如追加测）——只看排在最前面、还没完成的那一场必考测验：
+    //   它该蓝（testBlue）而且点进去开得了考（不是「学过的才考」、不是「正在核对」）才蓝。排在后面、被「先考完上面那场」挡着的不蓝（点进去能考才蓝）
+    const isT = r => r.id.startsWith('st-t-') && !r.opt && !r.done && !!r.tx;
+    let tRow = -1;
+    if (!(td && td.all)) {
+      tRow = rows.findIndex(r => isT(r) && r.btns.length && r.tx.started);
+      // （代码复查第 2 轮 3）：那一场正在核对（tWait）时也不蓝——照样能点进去核对、照样挡着后面的场次；读回来、能开考了再按上面的规矩染色
+      if (tRow < 0 && !TC.exam) { const k = rows.findIndex(isT); if (k >= 0 && rows[k].btns.length && tb && !tYet(rows[k].tx) && !tWait(rows[k].tx)) tRow = k; }
+    }
+    const btnH = (x, i, j) => x.tab ? '<button type="button" class="btn' + (i === tRow && j === 0 ? ' main' : '') + '" data-tab="' + x.tab + '">' + x.t + '</button>'
+      : '<button type="button" class="btn' + (td ? '' : i === now && j === 0 ? ' main' : j === 0 ? ' tint' : '') + '" data-act="' + x.a + '"' + (x.m ? ' data-m="' + x.m + '"' : '') + x.x + '>' + x.t + '</button>';
     const steps = rows.map((r, i) => '<li id="' + r.id + '" class="stp' + (r.done ? ' done' : '') + (i === now ? ' now' : '') + (r.opt ? ' xopt' : '')   /* 12-03（决定 8）：可选的一行叫 xopt（原来叫 opt，和答题选项的样式撞名） */ + (r.btns.length === 1 && r.btns[0].t.length <= 6 ? ' r1' : '') + '">' +
       '<span class="node" aria-hidden="true">' + (r.done ? CHECK : r.opt ? '＋' : i + 1) + '</span><div class="sx"><div class="st">' + (r.done ? '<span class="sr">（做完了）</span>' : '') + r.title + '</div>' + (r.sub ? '<div class="ss">' + r.sub + '</div>' : '') + (r.why ? '<div class="smore">' + r.why + '</div>' : '') + '</div>' +
-      (r.btns.length ? '<div class="sb">' + r.btns.map((x, j) => btnH(x, i === now && j === 0, j)).join('') + '</div>' : '') + '</li>').join('');
+      (r.btns.length ? '<div class="sb">' + r.btns.map((x, j) => btnH(x, i, j)).join('') + '</div>' : '') + '</li>').join('');
+    const tdBox = td ? '<section class="box tdone"><span class="tdi">' + CHECK + '</span><div><b>今天的任务做完了</b><span>' + esc(td.txt) + '</span></div></section>' : '';
     // 12-01（B1）：宽限里（这一周已经到点，截止前开考的卷还没交）：写清最晚几点前交卷；交了卷就换周
     const gEnd = w.grace && w.gend && Number.isFinite(Date.parse(w.gend)) ? hm(new Date(Date.parse(w.gend))) : '';
     const ex = TC.exam && w.grace ? '<div class="note exam-pin grace" id="gracenote"><span class="gtxt">本周已经在 ' + dlTxt(w.end) + ' 截止。「' + tName(TC.exam) + '」是截止前开考的，还可以接着答：<b>' + (gEnd ? gEnd + ' 前' : '尽快') + '交卷</b>才算成绩，到时候没交就不记成绩。交了卷就进入下一周。</span><button type="button" class="btn main" data-tab="test">去交卷</button></div>'   // 第 2 版：文字包成一个整体（这个条是弹性排版，散着放会被排成三段）
@@ -981,8 +1076,8 @@ const Stu = (() => {
     }
     return '<div class="today" data-wk="' + wk + '"' + (TC.exam ? ' data-exam="1"' : '') + '>' +
       '<div class="tdh"><h1>今天</h1><span>' + md(w.today) + ' 星期' + wdOf(w.today) + '</span></div>' + ex + leftNote() + nd + markNote() +
-      '<div class="today-l"><section class="box hero"><div class="hero-top' + (ring.startsWith('<div class="ring"') ? '' : ' msg') + '">' + ring + '<div class="trio">' + trio + '</div></div>' + (foot ? '<div class="hero-foot">' + foot + '</div>' : '') + '</section>' +
-      (rows.length ? '<h2 class="sec-h">今天的步骤 <span>做完一步变绿勾</span></h2><ol class="box steps">' + steps + '</ol>' : '') + weekDots(w) + '</div>' + right + '</div>';
+      '<div class="today-l">' + tdBox + '<section class="box hero"><div class="hero-top' + (ring.startsWith('<div class="ring"') ? '' : ' msg') + '">' + ring + '<div class="trio">' + trio + '</div></div>' + (foot ? '<div class="hero-foot">' + foot + '</div>' : '') + '</section>' +
+      (rows.length ? '<h2 class="sec-h">今天的步骤 <span>' + (td ? (td.all ? '都做完了' : '想多学一点再点') : '做完一步变绿勾') + '</span></h2><ol class="box steps">' + steps + '</ol>' : '') + weekDots(w) + '</div>' + right + '</div>';
   }
   // ── 本周全部词（A4）：上面「‹ 今天」「打印」，三个数（还没练／练过／今天要再练，互斥），格子（只露写法和状态）──
   function listHTML() {
@@ -1001,7 +1096,7 @@ const Stu = (() => {
     if (mode !== 'new' && mode !== 'all') { mode = 'new'; resetQueue(); }
     else if (qWk !== D.week.id) resetQueue();   // 第 3 版（B1）：手上这一队还是另一周排的（数据在后台换过）：照现在这一周重排，再把点的这张放最前
     queue = [id].concat(queue.filter(x => x !== id));
-    pin = id; flipped = false; listView = false; cardView = true; render(); window.scrollTo({ top: 0 });
+    pin = id; flipped = false; listView = false; cardView = true; nStop = null; render(); window.scrollTo({ top: 0 });
   }
   // 任务明细弹层（手机；电脑在右栏直接摊开）：和所有弹窗一样不碰历史，上面始终有 ×；Esc、点遮罩、× 都能关；
   //   学生端的点击处理不管弹窗里面（见 click 开头）：底部「看本周全部词」自己绑定
@@ -1042,27 +1137,52 @@ const Stu = (() => {
     const tested = (D.tests || []).some(x => x.done && (x.parts || []).includes('week'));
     // 12-02（学考分开；数据库到了第 43 步才走这一支，没有 xt 时下面照原来的原话）：
     //   周测没考→去周测；周测考了、别的必考场次没考→「周测已完成，还有季度测」；都考完、还有现在能考的追加词→「去测验」；都考完→「本周的测验都考完了」
+    // 12-04（第二批节奏 §2.4）：标题、说明那句两支都照现行；按钮挪到卡外（bar one nbar）：只留「今天先到这里」和测验按钮（周末测验按钮在上、蓝）；
+    //   别的练法（再过一遍、追加、看全部词、只练没记牢的）和「为什么不能追加」那一行原样收进「更多练法」（现有的折叠块记开合）
+    let h2, msg, testT = '', moreOk, why = '';
     if (XT()) {
-      const xt = XT(), must = (D.tests || []).filter(x => !tNone(x)), nextT = must.find(x => !x.done), C = num(xt.can), xo = (xt.tests || []).some(y => !y.done);
+      const xt = XT(), must = (D.tests || []).filter(x => !tSkip(x)), nextT = must.find(x => !x.done), C = num(xt.can), xo = (xt.tests || []).some(y => !y.done);
       const canX = (C > 0 && !wkPast()) || xo, allPr = !cards().some(c => !c.done);
-      const msg = !tested && nextT ? '学完记得去做周测，及格线 ' + num(D.cfg.pass, 95) + '%。' : nextT ? '周测已完成，还有' + tName(nextT) + '。' : xo ? '追加测考到一半，还没交卷。' : canX ? '追加的词练完了，可以去测验。' : '本周的测验都考完了。';
-      return '<div class="card"><h2>' + (mode === 'all' ? '这一遍过完了' : '本周的 ' + cards().length + ' 个词都练过了') + '</h2>' +
-        '<div class="muted" id="ndmsg">' + msg + '</div><div class="form">' +
-        (nextT || canX ? '<button class="btn main" data-tab="test">' + (!tested && nextT ? '去周测' : '去测验') + '</button>' : '') +
-        '<button class="btn" data-act="all">从头再过一遍</button>' +
-        (canMore() && allPr ? '<button class="btn" data-act="more">追加 ' + moreN() + ' 个新词</button>' : '') +
-        '<button class="btn" data-act="list">看本周全部词，挑一个再练</button>' + groupBtn() +
-        (canMore() && allPr ? '' : (w => w ? '<div class="smore">' + w + '</div>' : '')(moreWhy(cards().filter(c => !c.done).length))) +
-        '</div></div>';
+      msg = '<div class="muted" id="ndmsg">' + (!tested && nextT ? '学完记得去做周测，及格线 ' + num(D.cfg.pass, 95) + '%。' : nextT ? '周测已完成，还有' + tName(nextT) + '。' : xo ? '追加测考到一半，还没交卷。' : canX ? '追加的词练完了，可以去测验。' : '本周的测验都考完了。') + '</div>';
+      if (nextT || canX) testT = !tested && nextT ? '去周测' : '去测验';
+      moreOk = canMore() && allPr;
+      if (!moreOk) { const w = moreWhy(cards().filter(c => !c.done).length); if (w) why = '<div class="smore">' + w + '</div>'; }
+    } else {
+      msg = '<div class="muted">' + (tested ? '周测已经考完了。' : '学完记得去做周测：本周词单里的词全部都考，及格线 ' + num(D.cfg.pass, 95) + '%。') + '</div>';
+      if (!tested) testT = '去周测';
+      moreOk = canMore();   // 和今天页「练本周词单」那一步同一个条件
     }
-    return '<div class="card"><h2>' + (mode === 'all' ? '这一遍过完了' : '本周的 ' + cards().length + ' 个词都练过了') + '</h2>' +
-      '<div class="muted">' + (tested ? '周测已经考完了。' : '学完记得去做周测：本周词单里的词全部都考，及格线 ' + num(D.cfg.pass, 95) + '%。') + '</div>' +
-      '<div class="form">' +
-      (!tested ? '<button class="btn main" data-tab="test">去周测</button>' : '') +
+    h2 = mode === 'all' ? '这一遍过完了' : '本周的 ' + cards().length + ' 个词都练过了';
+    const gn = groupIds().length, mN = XT() ? moreN() : num(D.cfg.addN, 20);
+    const names = ['再过一遍'].concat(moreOk ? ['追加 ' + mN + ' 个'] : [], ['看全部词'], gn ? ['只练没记牢的'] : []);
+    const more = '<details class="nmore"' + foldAttr('stu_nmore', false) + '><summary>更多练法：' + names.join(' · ') + ' <span aria-hidden="true">▾</span></summary><div class="form">' +
       '<button class="btn" data-act="all">从头再过一遍</button>' +
-      (canMore() ? '<button class="btn" data-act="more">追加 ' + num(D.cfg.addN, 20) + ' 个新词</button>' : '') +   // 和今天页「练本周词单」那一步同一个条件
-      '<button class="btn" data-act="list">看本周全部词，挑一个再练</button>' + groupBtn() +
-      '</div></div>';
+      (moreOk ? '<button class="btn" data-act="more">追加 ' + mN + ' 个新词</button>' : '') +
+      '<button class="btn" data-act="list">看本周全部词，挑一个再练</button>' + groupBtn() + why + '</div></details>';
+    const late = wkLate() && !!testT, tBtn = testT ? '<button type="button" class="btn ' + (late ? 'main' : 'tint') + '" data-tab="test">' + testT + '</button>' : '';
+    const stop = '<button type="button" class="btn' + (late ? ' ghost' : ' main') + '" data-act="tdone">今天先到这里</button>';
+    return '<div class="card nrest ngoal ndone"><span class="nic">' + CHECK + '</span><h2>' + h2 + '</h2>' + msg + more + '</div>' +
+      '<div class="bar one nbar">' + (late ? tBtn + stop : stop + tBtn) + '</div>';
+  }
+  // 12-04（§2.2、§2.3）：停顿页（这一组学完了）、今天的目标完成了：整页换掉，卡外两个按钮上下叠
+  const nDots = (on, n) => '<div class="ndots" aria-hidden="true">' + Array.from({ length: n }, (_, i) => '<i' + (i < on ? ' class="on"' : '') + '></i>').join('') + '</div>';
+  function nStopHTML() {
+    const TC = todayCalc(), Y = dayY(TC), G = Math.ceil(Y / 5), dOk = Y > 0 && G >= 2 && G <= 12;
+    if (nStop.k === 'goal') {
+      const X = dayX();
+      return '<div class="card nrest ngoal"><span class="nic">' + CHECK + '</span><h2>今天的目标完成了</h2>' +
+        '<div class="nsub">今天学了 <b>' + X + '</b> 个新词' + (D.stats ? ' · 连续打卡 <b>' + num(D.stats.streak) + '</b> 天' : '') + '</div>' + (dOk ? nDots(G, G) : '') +
+        '<div class="nsub2">本周还有 ' + TC.notYet + ' 个没学，明天接着来就行。</div></div>' +
+        '<div class="bar one nbar"><button type="button" class="btn main" data-act="tdone">今天先到这里</button><button type="button" class="btn ghost" data-act="ngo">接着往后学</button></div>';
+    }
+    const x = nStop.x, inY = x > 0 && x <= Y;   // x＝出停顿那一刻的 X（另一个标签页之后又学了词也不现算）
+    const ws = nStop.ids.map(id => cards().find(c => c.id === id)).filter(Boolean);   // 老师刚换掉、停用的词不画
+    const ag = c => (again.has(c.id) || c.again) && queue.includes(c.id), k = ws.filter(ag).length;
+    return '<div class="card nrest"><span class="ntag">' + (inY ? '第 ' + (x / 5) + ' 组 · 今天共 ' + G + ' 组' : '今天第 ' + (x / 5) + ' 组') + '</span>' + (inY && dOk ? nDots(x / 5, G) : '') +
+      '<h2>这一组学完了</h2><div class="nsub">' + (inY ? '今天的 ' + Y + ' 个新词，已经学了 <b>' + x + '</b> 个' : '今天学了 <b>' + x + '</b> 个新词') + '</div>' +
+      (ws.length ? '<div class="nwords">' + ws.map(c => '<span lang="ja"' + (ag(c) ? ' class="ag"' : '') + '>' + esc(c.w) + (ag(c) ? ' ↻' : '') + '</span>').join('') + '</div>' : '') +
+      (k ? '<div class="nsub2">带 ↻ 的 ' + k + ' 个刚才没记牢，等一下还会再出现。</div>' : '') + '</div>' +
+      '<div class="bar one nbar"><button type="button" class="btn main" data-act="ngo">接着学下一组</button><button type="button" class="btn ghost" data-act="tdone">今天先到这里</button></div>';
   }
   function cardFocusHTML() {
     if (mode === 'rev') {
@@ -1071,7 +1191,8 @@ const Stu = (() => {
       return cardHTML(rc, rc && rc.chk ? '抽查' : '复习');   // 第 39 步：一个月后抽查的词标「抽查」
     }
     if (mode === 'round') return roundHTML();
-    if (!queue.length) return newDoneHTML();
+    if (!queue.length) { nStop = null; return newDoneHTML(); }   // 12-04：队列空了先清停顿页再画完成卡
+    if (nStop && mode === 'new') return nStopHTML();   // 12-04：停顿页之后「接着」出当时的队首（后台重排过队列也照新的走）
     return cardHTML(cards().find(x => x.id === queue[0]), '');
   }
   // 复习本轮：上面一行写清范围、不算成绩；复习完了给「去回顾测」「再复习一遍」
@@ -1087,9 +1208,10 @@ const Stu = (() => {
     // 第 39 步：这一次复习里做到了今天的目标：停一下，告诉学生做完了（只是目标，可以接着往后复习）；同一天只停一次
     if (goalStop()) {
       const pend = rdPend(RD.week), left = RD.cards.filter(c => !(c.rv || pend.get(c.id))).length;
-      return '<div class="card"><h2>今天的目标完成了</h2><div class="muted">今天复习了 ' + g.today + ' 个（今天的目标 ' + g.target + ' 个）。' +
-        (left ? '本轮还有 ' + left + ' 个没复习，可以接着往后复习，也可以明天再来。' : '本轮的词都复习过了。') + '复习本轮不算成绩，回顾测才算。</div>' + markNote() + newDayNote() +
-        '<div class="form"><button class="btn main" data-act="rgo">接着往后复习</button><button class="btn" data-act="back">今天先到这里</button></div></div>';
+      // 12-04（§2.5）：和学新词的目标页一个样子（文字照旧）；主按钮「今天先到这里」（照旧 back：回顾周回今天页），次「接着往后复习」；空格、回车照旧＝接着往后复习
+      return '<div class="card nrest ngoal"><span class="nic">' + CHECK + '</span><h2>今天的目标完成了</h2><div class="muted">今天复习了 ' + g.today + ' 个（今天的目标 ' + g.target + ' 个）。' +
+        (left ? '本轮还有 ' + left + ' 个没复习，可以接着往后复习，也可以明天再来。' : '本轮的词都复习过了。') + '复习本轮不算成绩，回顾测才算。</div>' + markNote() + newDayNote() + '</div>' +
+        '<div class="bar one nbar"><button type="button" class="btn main" data-act="back">今天先到这里</button><button type="button" class="btn ghost" data-act="rgo">接着往后复习</button></div>';
     }
     return (flipped ? '' : '<div class="wkline"><span class="muted">复习本轮：' + rng + '学过的 ' + n + ' 个词 · ' + (g ? rgLine(g, true) + ' · ' : '') + '不算成绩，回顾测才算</span>' + (rrShow() ? '<button type="button" class="gbtn" data-act="rrefetch">重新取卡</button>' : '') + '<button type="button" class="gbtn" data-act="back">结束复习</button></div>' + newDayNote()) +
       cardHTML(RD.cards.find(x => x.id === queue[0]), '复习本轮') + markNote();
@@ -1182,22 +1304,21 @@ const Stu = (() => {
   function cardHTML(c, tag) {
     if (!c) { resetQueue(); return '<div class="box"><h2>这张卡找不到了</h2><div><button class="btn" data-act="reload">重新读取</button></div></div>'; }
     if (!flipped) {
-      // 11-28 第二批：「还剩几个」放进卡片底部（.fleft）；本周词单写「还没练过 N 个 · 要再练 M 个」（和今天页同一套数），别的照旧
-      const tc = mode === 'new' ? todayCalc() : null;
-      const left = mode === 'rev' ? '今天的复习还剩 ' + queue.length + ' 个' : mode === 'round' ? '本轮复习还剩 ' + queue.length + ' 个' : mode === 'all' ? '这一遍还剩 ' + queue.length + ' 个' : '还没练过 ' + tc.notYet + ' 个 · 要再练 ' + tc.againN + ' 个';
+      // 12-04（§4.1）：卡片底下那条「还剩几个」（.fleft）和按钮下面「点卡片任何地方也能翻」（.fh）去掉：进度看右上角
       return '<div class="card front" id="front" tabindex="0" role="button" aria-label="翻面看答案"><div class="chips"><span class="chip" data-lv="' + esc(c.lvl) + '">' + esc(c.lvl) + '</span>' +
         (tag ? '<span class="chip ok">' + tag + '</span>' : '') + (again.has(c.id) || c.again ? '<span class="chip bad">' + (mode === 'round' ? '再看一次' : '今天再练一次') + '</span>' : '') +
         (c.src === 'carry' ? '<span class="chip warn">' + CARRY + '</span>' : c.wrong > 0 ? '<span class="chip warn">错过的词</span>' : '') + '</div>' +
-        '<div class="big" lang="ja">' + esc(c.w) + '</div><div class="hint">先想一想意思，再点一下翻面</div><div class="fleft">' + left + '</div></div>' +
-        '<div class="bar one"><button class="btn main" data-act="flip">翻面看答案 <span class="k">空格</span></button><div class="fh">点卡片任何地方也能翻</div></div>';
+        '<div class="big" lang="ja">' + esc(c.w) + '</div><div class="hint">先想一想意思，再点一下翻面</div></div>' +
+        '<div class="bar one"><button class="btn main" data-act="flip">翻面看答案 <span class="k">空格</span></button></div>';
     }
-    const sub = rateSub(c), sp = wide();   // 11-28 第二批：电脑宽屏背面分左右两半（词、意思、同汉字的词、小提示｜例句、拓展例句）；手机上 DOM 和第一批一样
-    return '<div class="card' + (sp ? ' cb2' : '') + '">' + cardBack(c, { chip: c.lvl ? '<span class="chip" data-lv="' + esc(c.lvl) + '">' + esc(c.lvl) + '</span>' : '', split: sp }) + '</div>' +
+    // 12-04（§4.2～4.6）：新背面（意思 → 例句 → 小提示 → 同汉字的词（收成一行）→ 拓展例句；声音按钮 5 个）；两个偏好从这台设备读
+    const sub = rateSub(c), sp = wide(), pf = uiPref();   // 11-28 第二批：电脑宽屏背面分左右两半
+    return '<div class="card' + (sp ? ' cb2' : '') + '">' + cardBack(c, { chip: c.lvl ? '<span class="chip" data-lv="' + esc(c.lvl) + '">' + esc(c.lvl) + '</span>' : '', split: sp, v2: true, relOpen: pf.relOpen, slow: pf.slow }) + '</div>' +
       '<div class="bar"><button class="btn no rate-btn" data-rate="no"><span class="rt">不会 <span class="k">1</span></span><small class="rate-sub">' + sub[0] + '</small></button>' +
       '<button class="btn mid rate-btn" data-rate="mid"><span class="rt">不太确定 <span class="k">2</span></span><small class="rate-sub">' + sub[1] + '</small></button>' +
       '<button class="btn ok rate-btn" data-rate="ok"><span class="rt">会了 <span class="k">3</span></span><small class="rate-sub">' + sub[2] + '</small></button></div>' +
-      '<div class="muted small center rnote">' + (mode === 'round' ? (again.has(c.id) ? '这张评完，本次不再出现' : '「不会」「不太确定」的词，这次复习里还会再出现') + '；复习本轮不算成绩，回顾测才算' : '「不会」「不太确定」的词，今天还会再出现') +   // 复查第 1 轮：复习本轮的这一行和评分按钮的小字用同一个判断（again 里有＝已经放回来过一次）
-      (mode === 'rev' && c.chk && !revDone.has(c.id) ? '<br>抽查：「会了」下次间隔翻倍（达到上限后保持）；「不会」「不太确定」就回到每天复习，从第 1 次重新来' : '') + '</div>';   // 第 39 步（今天已经评过、放回来的这张不再记服务器，就不写这一句）
+      // 12-04（§4.5）：按钮下面重复的那行灰字（.rnote）去掉；只有「抽查卡、今天还没评过」保留抽查那一句原话
+      (mode === 'rev' && c.chk && !revDone.has(c.id) ? '<div class="small muted center rchk">抽查：「会了」下次间隔翻倍（达到上限后保持）；「不会」「不太确定」就回到每天复习，从第 1 次重新来</div>' : '');
   }
   // 11-28 方案甲：评分按钮下面的小字，按模式只写真的会发生的事（和 rate() 里放回队列的规则、服务器的排期一致）：
   //   本周词单（new／all）：「不会」放回去约隔 2 张再来、「不太确定」约隔 5 张，「会了」这张先过
@@ -1206,16 +1327,22 @@ const Stu = (() => {
   //     抽查的词：会了＝延长间隔，直到上限（到了上限保持原来的间隔，不写天数），不会／不太确定＝回到每天复习
   //     今天已经评过、被放回来的这张（revDone 里有）：只在这次复习里重排、不再记服务器，所以和本周词单一样写
   //   复习本轮（round）：第一次「不会」「不太确定」这次复习里再出一次；已经放回来过一次（again 里有）的，再评就过去了（本次不再出现）
+  // 12-04（§4.5）：每日复习第一次评分（非抽查）照实际规则写（数据库 39 步 stu_review：间隔 1、2、4、7、15 天；会了＝下一档，第 5 次毕业；不太确定＝明天、不倒退；不会＝明天、从头来）。
+  //   前两个写成两段（「·」前面可以折行，两段各自不折）；两段中间放一个 <wbr>：两段都不折时浏览器在两段的交界处不给折行的机会，没有它 360 宽会溢出
   function rateSub(c) {
-    if (mode === 'rev' && !revDone.has(c.id)) return c.chk ? ['回到每天复习', '回到每天复习', '延长间隔，直到上限'] : ['明天还会再来', '明天还会再来', num(c.step) >= 4 ? '完成每日复习' : '隔得更久再来'];
+    if (mode === 'rev' && !revDone.has(c.id)) return c.chk ? ['回到每天复习', '回到每天复习', '延长间隔，直到上限'] : ['<span>明天再来</span><wbr><span> · 从头来</span>', '<span>明天再来</span><wbr><span> · 不倒退</span>', num(c.step) >= 4 ? '完成每日复习' : '隔 ' + [2, 4, 7, 15][Math.max(0, num(c.step))] + ' 天再来'];
     if (mode === 'round') return again.has(c.id) ? ['本次不再出现', '本次不再出现', '这张先过'] : ['这次复习里再出一次', '这次复习里再出一次', '这张先过'];
     return ['约隔 2 张再来', '约隔 5 张再来', '这张先过'];
   }
-  function flip() { if (!queue.length || flipped || listView || focusKind() !== 'card' || goalStop()) return; flipped = true; render(); play(aud(queue[0])); }   // 第 39 步：停在「今天的目标完成了」时不翻面；11-28 第二批：只在卡片显示着（专心模式）时翻面
+  function flip() { if (!queue.length || flipped || listView || focusKind() !== 'card' || goalStop() || nStop) return; flipped = true; render(); play(aud(queue[0])); }   // 第 39 步：停在「今天的目标完成了」时不翻面；11-28 第二批：只在卡片显示着（专心模式）时翻面；12-04：停在停顿页、目标页时也不翻面
   // 先存好再翻到下一张：没存上就留在这张，可以再点一次
   async function rate(a) {
     if (!flipped || !queue.length || saving) return;
     const id = queue[0], m0 = mode, D0 = D, c = pool().find(x => x.id === id);
+    // 12-04（§2.1）：发请求以前记下：哪一天、哪一周、这是不是这张卡这周第一次学（本周词单的两种学法）、学新词时今天还差几个
+    //   td0＝这台设备发请求时的东京日期（回执到的时候再看一次：评分在路上的时候跨过了零点，见下面）
+    const day0 = D.week.today, wk0 = D.week.id, td0 = tokyoToday(), firstNew = m0 !== 'rev' && m0 !== 'round' && !!c && !c.done, left0 = m0 === 'new' ? todayCalc().left : 0;
+    let counted = false, edge = null, late = false;   // late：这一次评分在路上跨过了设备的零点（见下面，代码复查第 2 轮 2）
     // 复习本轮不存评分。第 37 步起本周词单的卡每次评分都存（「从头再过一遍」、从列表点回来的练过的卡点「会了」也存），服务器记下最近一次学这个词的时间；
     // 服务器只在这张卡这周第一次练时打卡，页面上的连续天数也只在那时加
     const need = mode === 'rev' ? !revDone.has(id) : mode === 'round' ? false : !!c, first = mode === 'rev' || (!!c && !c.done);
@@ -1236,6 +1363,17 @@ const Stu = (() => {
         toast('没存上：' + e.message + '。再点一次试试'); return;
       }
       saving = false;
+      // 12-04（代码复查第 2 轮 2，改掉第 1 轮第 2 条的做法）：评分在路上的时候跨过了这台设备的东京零点（发请求时和回执到时设备的东京日期不一样），
+      //   而且回执到时设备的日期比页面上的日子晚——只有这一次评分照存、不数、不出停顿页和目标页；之后的评分照常。不设 dayPend（设备的钟可能快、可能慢，
+      //   用它猜出来的「明天」会把计数卡住）；新的一天照原来的由服务器确认（到点重读、离开卡片时读；那里的 dayPend 规矩不变）
+      { const td1 = tokyoToday(); late = !!(td0 && td1 && td1 !== td0 && td1 > day0); }
+      // 12-04（§2.1）：数这个词——这张卡这周第一次学、存成功、请求没跨过换日、新的一天没在等着换上（dayPend）：现读最新的当天记录（另一个标签页刚写的也在），
+      //   并进这个词号再写回（同一个词只算一次：另一个标签页已经记过就不算这一次）。并进去以后正好是 5 的倍数＝五词边界，这一组＝最后 5 个
+      //   （代码复查第 1 轮 6）：还要是发请求时的那一周（等回执的时候别的读取已经把页面换到下一周了，就不记进新一周）
+      if (firstNew && !late && !dayPend && D && D.week && D.week.today === day0 && D.week.id === wk0) {
+        const r = dayFresh();
+        if (!r.ids.includes(id)) { r.ids.push(id); sput(K_DAY, r); counted = true; if (r.ids.length % 5 === 0) edge = { ids: r.ids.slice(-5), x: r.ids.length }; }
+      }
       // 第 3 版（A5）：第一次学会一个词（服务器刚记上）：回顾／季度／年测能出的题可能多了——记下这个时刻，进测验页时重取（见 tWait；读到这之后才发出的数据才算数）
       if (m0 !== 'rev' && c && c.st === 'assigned') {
         cntAt = Date.now(); optTouch();   // 12-03（决定 1）：范围选项、题数也可能变了，进测验页时重读（见 optAt）
@@ -1263,6 +1401,13 @@ const Stu = (() => {
     queue.shift(); if (pin === id) pin = null;
     // 「不会」「不太确定」放回队列稍后再出现；复习本轮里同一个词只放回一次（第二次评分后就过去了）
     if (a !== 'ok' && !(mode === 'round' && again.has(id))) { again.add(id); if (mode === 'rev' && c) revBack.set(id, c); queue.splice(Math.min(a === 'no' ? 2 : 5, queue.length), 0, id); if (queue.length === 1) toast('只剩这一个词了，再来一次'); }   // 12-01（A6）：每日复习放回来的卡，内容留一份（见 revBack）
+    // 12-04（§2.2、§2.3）：出不出停顿页（和上面数词分开）：只在学新词、还在卡片上、还是这一周、新的一天没在等着、评完还有卡而且还有没学的词时。
+    //   这一评让今天的目标达成、今天还没出过目标页→目标页（目标页抢先时不重置五词边界）；否则是五词边界→这一组学完了
+    if ((counted || left0 > 0) && tab === 'study' && cardView && mode === 'new' && D.week.id === wk0 && !dayPend && !late && queue.length > 0 && todayCalc().notYet > 0) {
+      const gr = left0 > 0 && todayCalc().left === 0 ? dayFresh() : null;   // （代码复查第 1 轮 5）取当天记录时连同存满期间别的标签页记下的一起看
+      if (gr && !gr.goal) { gr.goal = true; sput(K_DAY, gr); nStop = { k: 'goal' }; }
+      else if (edge) nStop = { k: 'grp', ids: edge.ids, x: edge.x };
+    }
     flipped = false; render(); window.scrollTo({ top: 0 });
     // 12-01（B1，第 2 版）：页面一直开着跨过了东京零点（服务器已经是新的一天、这一页还不知道）：核对一次。
     //   还在卡片上时不在这里换卡——newer 只记下「该重读」，等退出卡片再换（已经记下了就不重复核对）
@@ -1428,7 +1573,7 @@ const Stu = (() => {
     // 12-03（「再来一组」改叫「追加」）：数据库拒绝时回的话里还叫「再来一组」（数据库这次没动），提示给学生时换成「追加」
     try { r = await rpc('stu_more', {}, { obj: true }); } catch (e) { if (e && typeof e.message === 'string' && e.message.includes('再来一组')) e.message = e.message.replace('不能再来一组', '不能追加').replace('，再来一组', '，再追加'); fail(e); busy(btn, false); return; }
     toast('加了 ' + num(r.added) + ' 个新词'); mode = 'new'; optTouch();   // 12-03：追加成功，范围选项过期
-    await reload('已经加了 ' + num(r.added) + ' 个新词，但重新读取词单没成功', false, true);   // 12-03（第 3 版）：有等待上限
+    await reload('已经加了 ' + num(r.added) + ' 个新词，但重新读取词单没成功', false, optWait());   // 12-03（第 3 版）：有等待上限；12-04（§6.2）：按 optWait()（optTouch 之后算）
   }
 
   // ── 测验 ──
@@ -1462,11 +1607,11 @@ const Stu = (() => {
     //   带不带照这张卷的结果和设置写；不写「老师会看到……调整下一周的量」（追加测是自愿考的，老师端不贴小标、不进待处理）
     if ((parts || []).includes('extra')) {
       return (XT() && XT().baseDone === false ? '这次成绩单独保存，周测还没考。' : '周测分数保留。') +
-        (cf === true ? '这次错的' + n + '词会排进后面的词单再学一遍。' : cf === false ? '这次错的' + n + '词在错词本里，下一周不重发，可以随时练。' : '这次错的' + n + '词都在错词本里。');
+        (cf === true ? '这次错的' + n + '词会按计划再练，或者在回顾测里再考。' : cf === false ? '这次错的' + n + '词在错词本里，下一周不重发，可以随时练。' : '这次错的' + n + '词都在错词本里。');   // 12-04（E6）：带的时候不说「排进后面的词单」
     }
     const mix = wk && (parts || []).length > 1;
     return '不影响进度：到点照常进入下一周。' +
-      (mix && cf === true ? '本周词单里错的词会排进后面的词单再学一遍，其余的都在错词本里。' : wk && cf === true ? '这次错的' + n + '词会排进后面的词单再学一遍。' : wk && cf === false ? '这次错的' + n + '词在错词本里，下一周不重发，可以随时练。' : '这次错的' + n + '词都在错词本里，之后还会再练到。') +
+      (mix && cf === true ? '本周词单里错的词会按计划再练，或者在回顾测里再考，其余的都在错词本里。' : wk && cf === true ? '这次错的' + n + '词会按计划再练，或者在回顾测里再考。' : wk && cf === false ? '这次错的' + n + '词在错词本里，下一周不重发，可以随时练。' : '这次错的' + n + '词都在错词本里，之后还会再练到。') +
       '老师会看到这次成绩，可能帮你调整下一周的量。';
   }
   const tCount = x => { const t = tN(x); return (t.about ? '约 ' : '') + t.n + ' 题'; };
@@ -1535,16 +1680,19 @@ const Stu = (() => {
           (x.id && x.redo ? '<div><button class="btn" data-act="pretest" data-tid="' + esc(x.id) + '">整卷再做一遍（' + num(x.total) + ' 题）</button> <span class="small muted">原题再做，不算成绩</span></div>' : '') + '</div>';
     const graceLine = x => x.started && D.week.grace && D.week.gend ? '<div class="small muted">本周已经截止：这一场是截止前开考的，' + hm(new Date(Date.parse(D.week.gend))) + ' 前交卷才算成绩。</div>' : '';
     list.forEach((x, i) => {
+      // 12-04（代码复查第 1 轮 4）：宽限里（本周已经截止）没开考、又在「正在核对」的那一场：先说截止（和今天页一样，走下面普通那一张的「已经截止」），
+      //   不写「正在核对」、不给「重新读取」（这时候核对出来有题也不能开考）
+      const cut = wkPast() && !x.started && tWait(x);
       if (x.done) {
         h += doneCard(x);
-      } else if (tWait(x)) {
+      } else if (tWait(x) && !cut) {
         // 第 3 版（A5）：刚学出了新词，这一场现在能出几题还没重取：先不写「不用考」，等重取回来再定（没连上网时可以点「重新读取」）
         h += '<div class="card twait" data-kd="' + esc(x.kind) + '"><h2>' + tName(x) + '</h2><div class="muted">刚学了新词，正在核对这一场现在有没有可考的词…… <button type="button" class="gbtn" data-act="reload">重新读取</button></div></div>';
-      } else if (tNone(x)) {
+      } else if (tNone(x) && !cut) {
         // 12-01（A5）：这一场没有可考的词：不给「开始」（点了只会报错），也不挡后面的场次
         h += '<div class="card tnone" data-kd="' + esc(x.kind) + '"><h2>' + tName(x) + '</h2><div class="muted">这次没有可考的词，不用考。</div></div>';
       } else {
-        const before = list.slice(0, i).some(y => !y.done && !tNone(y));
+        const before = list.slice(0, i).some(y => !y.done && !tSkip(y));   // 12-04（E5）：「正在核对」的那一场也挡后面的
         // 12-01（B1）：这一周已经到点（宽限里）：没开考的不能再开；开了考的照常「接着考」。（A5）本周的词还一个都没学、而没学的这次不考：先去学
         // 12-02（学考分开）：已经开了没交的卷，「接着考」不受场次顺序、别的卷没交的限制（这两条只拦新开的「开始」）——
         //   不然升级前只有后一场开着的学生，两边都点不了。别的卷没交时不能新开（数据库第 43 步起服务器也拦；没有 xt 时照原来的不拦）
@@ -1586,7 +1734,7 @@ const Stu = (() => {
           '<div class="small muted">学过但到 ' + dlTxt(w.end) + ' 还没考的，会排进后面的词单；没学的不带。</div></div>';
       }
     }
-    if (list.length && list.some(x => x.done) && list.every(x => x.done || tNone(x))) h += '<div class="muted">' + dlTxt(w.end) + ' 自动进入下一周。' + (D.errbook.length ? ' <button class="link" data-tab="err">看错词本</button>' : '') + '</div>';
+    if (list.length && list.some(x => x.done) && list.every(x => x.done || tSkip(x))) h += '<div class="muted">' + dlTxt(w.end) + ' 自动进入下一周。' + (D.errbook.length ? ' <button class="link" data-tab="err">看错词本</button>' : '') + '</div>';
     if ((D.history || []).length) {
       // 11-28 方案甲：以前的成绩从表格改成一行一场（第几周 · 类型、成绩、结果；下面一排「练错题」「整卷再做」「按题型」），出现条件照旧（prac/redo/id/total）
       h += '<div class="box histb"><h2>以前的成绩</h2><div class="hist">' +
@@ -1696,7 +1844,8 @@ const Stu = (() => {
         toast('测验已经开考了，回「测验」页点「接着考」');
         return;
       }
-      T = r; T.week = r.week_id || D.week.id;   // 这张卷属于哪一周（页面还停在上周时，以卷为准）
+      advStop(); qNode = null;   // 12-04：开卷：倒计时、节点页都从头来；这次打开出过的节点记在卷上（T.nodes）
+      T = r; T.week = r.week_id || D.week.id; T.nodes = new Set();   // 这张卷属于哪一周（页面还停在上周时，以卷为准）
       tGone = null;   // 第 3 版（A4）：服务器刚确认这张卷还能答：上一次留下的「可能已经在别处交了」不算数了（不然第一下选不上、草稿也不写回）
       syncStar(r);
       // 12-02：回来的卷的范围和选的不一样（另一个窗口先开了、或者旧网页开的不带范围的卷）：照卷上的说一句
@@ -1711,7 +1860,7 @@ const Stu = (() => {
       const old = memRes.get(T.id) || [];
       res = Array.from({ length: n }, (_, i) => srv.has(i) && old[i] && old[i].mine === ans[i] ? old[i] : null);
       memRes.set(T.id, res);
-      qi = ans.findIndex(a => a === null); if (qi < 0) qi = n - 1;
+      { let s = -1; for (let i = 0; i < n; i++) if (!qDone(i)) { s = i; break; } goQ(s < 0 ? n - 1 : s); }   // 12-04（§5.0）：从第一道还没答过（qDone）的题接着考；都答过取最后一题
       stored = true; save();
       starting = false; render(); window.scrollTo({ top: 0 });
       if (T.week !== D.week.id) reload();   // 页面还停在上一周：卷是本周的，把页面也换到本周（卷不动）
@@ -1766,38 +1915,105 @@ const Stu = (() => {
   // 11-28 方案甲：题型、等级、难度星放一行（qhd：题型小标签＋原来的 badge）；判过对错（rs＝服务器给的结果）以后，
   //   选项右边写看得见的「正确答案」「你选的」（答对时那一项写「你选对了」；没答的只标正确答案）——读屏照旧念 .sr 里的那句，看得见的这几个字不重复念
   //   没有结果（还没答、正在判、超时没确认、已经记下但结果还没取回）时不标，不提前露出答案
-  function qBody(it, sel, rs, lock) {
+  // 12-04（§5.3）：fold（第 5 个参数，默认不收）＝答错以后只画「你选的」「正确答案」两项，另外的收成一行小字（只有正式测验当场判对错、答错、不是用法题时传真；
+  //   练习、刷题不传——闭包里的 instant 可能是上一张正式卷的，不能在这里自己判）。按钮的 data-opt 仍是原来的编号
+  function qBody(it, sel, rs, lock, fold) {
+    const keep = j => !fold || !rs || j === rs.a || j === rs.mine, rest = fold && rs ? it.o.filter((o, j) => !keep(j)) : [];
     return '<div class="qhd"><span class="chip qtype"' + (isJ(it.t) ? ' lang="ja"' : '') + '>' + esc(tName2(it.t)) + '</span>' + badge(it) + '</div>' + '<div class="muted">' + qText(it) + '</div>' + stemHTML(it) +
-      '<div class="opts' + (it.t === 'yoho' ? ' long' : '') + (rs ? ' judged' : '') + '" role="group" aria-label="选项">' + it.o.map((o, j) => {
+      '<div class="opts' + (it.t === 'yoho' ? ' long' : '') + (rs ? ' judged' : '') + (rest.length ? ' folded' : '') + '" role="group" aria-label="选项">' + it.o.map((o, j) => {
+        if (!keep(j)) return '';
         let cls = 'opt' + (jpOpt(it.t) ? ' jpo' : ''), no = String(j + 1), say = '', tag = '';
         if (rs) { if (j === rs.a) { cls += ' right'; no = '✓'; say = '（正确答案）'; tag = j === rs.mine ? '你选对了' : '正确答案'; } else if (j === rs.mine) { cls += ' wrong'; no = '✗'; say = '（你选的，错了）'; tag = '你选的'; } }
         else if (sel === j) cls += ' sel';
         return '<button type="button" class="' + cls + '" data-opt="' + j + '" aria-pressed="' + (sel === j) + '"' + (lock ? ' disabled' : '') + (jpOpt(it.t) ? ' lang="ja"' : '') + '><span class="no">' + no + '</span><span class="ot">' + optHTML(it, o) + (say ? '<span class="sr">' + say + '</span>' : '') + '</span>' +
           (tag ? '<span class="ost" lang="zh" aria-hidden="true">' + tag + '</span>' : '') + '</button>';
-      }).join('') + '</div>';
+      }).join('') + '</div>' +
+      (rest.length ? '<div class="qrest">另外' + (['', '一', '两', '三', '四', '五'][rest.length] || rest.length) + '个选项：' + rest.map(o => '<span' + (jpOpt(it.t) ? ' lang="ja"' : '') + '>' + esc(plain(o)) + '</span>').join('、') + '</div>' : '');
   }
   // 当场判对错的这一题下面显示什么：结果和解析 / 正在判 / 正在取回 / 没取回来
   // 11-28 方案甲：答错时多写一句「已经记进错词本」——只在服务器的判题回执里明确说已经记进去了（inbook === true）才写；没有这个字段（旧服务器）、拿不到回执都不写。
   //   这里只用于正式测验当场判对错（练习、刷题不进错词本，走自己的那一行）
-  function verdictHTML(rs) {
-    if (rs) return '<div class="vd ' + (rs.ok ? 'ok' : 'bad') + '" role="status">' + (rs.ok ? '答对了' : '答错了，正确答案是第 ' + (rs.a + 1) + ' 个') + '</div>' + (!rs.ok && rs.inbook === true ? '<div class="ibk">已经记进错词本</div>' : '') + (rs.why ? '<div class="why">' + esc(rs.why) + '</div>' : '');
+  // 12-04（§5.1、§5.3）：答错写「答错了，正确答案是「…」」（用法题照旧「第 N 个」），和「已经记进错词本」放一行；最后那句默认的提示去掉（第 1 题上面有 .qfirst）
+  function verdictHTML(it, rs) {
+    if (rs) return (rs.ok ? '<div class="vd ok" role="status">答对了</div>'
+      : '<div class="vrow"><div class="vd bad" role="status">' + (it.t === 'yoho' ? '答错了，正确答案是第 ' + (rs.a + 1) + ' 个' : '答错了，正确答案是「' + esc(plain(it.o[rs.a])) + '」') + '</div>' + (rs.inbook === true ? '<div class="ibk">已经记进错词本</div>' : '') + '</div>') +
+      (rs.why ? '<div class="why">' + esc(rs.why) + '</div>' : '');
     if (answering && answering.i === qi) return '<div class="vd muted" role="status">正在记答案……</div>';
     if (pend.has(qi)) return '<div class="vd warn" role="status">还没确认是否记下（网络不稳定）。刚才选的是第 ' + (pend.get(qi) + 1) + ' 个，点「再试一次」用同一个答案再记一次 <button type="button" class="gbtn" data-act="retry">再试一次</button></div>';
     if (srv.has(qi)) return fetchBad.has(qi) ? '<div class="vd muted" role="status">这题已经记下了，结果没取回来 <button type="button" class="gbtn" data-act="refetch">再取一次</button></div>' : '<div class="vd muted" role="status">正在取回这题的结果……</div>';
     if (ans[qi] !== null) return '<div class="small muted">上次选的这个还没判对错，点一个选项就判（选了就不能改）</div>';
-    return '<div class="small muted">选了马上告诉你对不对，选了就不能改</div>';
+    return '';
+  }
+  // ── 12-04（第二批节奏 §5）：周测的「答过」、自动跳到下一题、每 20 题的节点页 ──
+  // 答过（§5.0）：当场判对错＝服务器确认过；交卷后看对错＝选了一个合法的选项。进度条、右边按钮、自动跳、节点、接着考从哪题起都用它
+  const qDone = i => !!T && (instant ? srv.has(i) : Number.isInteger(ans[i]) && ans[i] >= 0 && ans[i] < T.items[i].o.length);
+  const answeredN = () => { let k = 0; if (T) for (let i = 0; i < T.items.length; i++) if (qDone(i)) k++; return k; };
+  // 一个计时器：advStop 清掉；goQ＝所有改题号的地方都走它（清倒计时、清节点、这一次停留换号）
+  function advStop() { clearTimeout(advT); advT = 0; adv = null; }
+  function goQ(i) { advStop(); qNode = null; qi = i; stay++; }
+  // 排「马上到下一题」：绑定这张卷＋这一题＋这一次停留；后台（页面看不见）不排
+  function advArm(ms) {
+    advStop();
+    if (!T || document.visibilityState !== 'visible') { render(); return; }
+    const tok = { tid: T.id, i: qi, stay, ms, at: Date.now() };
+    adv = tok; advT = setTimeout(() => { if (adv === tok) qFwd('auto'); }, ms);
+    render();
+  }
+  // 倒计时还有没有效（只这一处判断）
+  function advOk() {
+    if (!adv || !T) return false;
+    const n = T.items.length;
+    return T.id === adv.tid && qi === adv.i && stay === adv.stay && qNode === null && qDone(qi) && answeredN() < n && qi < n - 1 &&
+      !submitting && !checking && !starting && !document.querySelector('.modal') && tGone !== T.id && tab === 'test' && !PR && document.visibilityState === 'visible';
+  }
+  // 「往前一题」只有这一个入口。src：adv（点倒计时按钮、倒计时显示着时按右方向键）、auto（到点）＝消费倒计时；btn（下一题／跳过）、key（右方向键）、node（节点页的「接着做」和快捷键）＝普通往前
+  function qFwd(src) {
+    if (!T) { advStop(); return; }
+    if (Date.now() - advGuard < ADV_GUARD) return;   // 刚由倒计时前进过：400 毫秒内往前的动作都不理（顺手多点的一下不会跳两题）
+    const consume = src === 'adv' || src === 'auto';
+    if (qNode !== null) { if (consume) return; goQ(qNode); render(); window.scrollTo({ top: 0 }); return; }
+    if (consume) {
+      if (!advOk()) { advStop(); render(); return; }   // 失效了（换了题、另一个窗口填满了、开了弹窗……）：只把按钮恢复成普通的样子，不前进
+      advStop(); advGuard = Date.now();
+    } else { advStop(); if (submitting) { render(); return; } }
+    const n = T.items.length, b = qi + 1;
+    if (b >= n) { render(); return; }
+    if (n >= 40 && b % 20 === 0 && b < n && !T.nodes.has(b)) { T.nodes.add(b); qNode = b; stay++; }   // 每做完 20 题停一下（这次打开同一个边界只出一次）
+    else goQ(b);
+    render(); window.scrollTo({ top: 0 });
+  }
+  // 切到后台：倒计时取消，答题页马上重画一次，把倒计时的样子撤掉（回前台是普通的「下一题」）
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && adv) { advStop(); if (T && tab === 'test' && !PR) render(); } });
+  // 每 20 题的节点页（§5.5）
+  function nodeHTML() {
+    const n = T.items.length, b = qNode, segs = Math.ceil(n / 20);
+    let un = 0; for (let i = 0; i < b; i++) if (!qDone(i)) un++;
+    let first = -1; for (let i = 0; i < n; i++) if (!qDone(i)) { first = i; break; }
+    const busy = instant ? !!answering || pend.size > 0 : !(stored && canStore);
+    const line = instant ? (answering ? '正在记第 ' + (answering.i + 1) + ' 题的答案……' : pend.size ? '有 ' + pend.size + ' 题还没确认记下，回去点「再试一次」。' : '答案都存好了，可以歇一下。')
+      : stored && canStore ? '答案都存在这个浏览器里了，可以歇一下。' : '答案没能存到这个浏览器：先别退出，答完交卷。';
+    const small = un ? '其中 ' + un + ' 题还没答，交卷前可以回去做。' : busy ? '' : first >= 0 ? '现在退出也没关系，回来从第 ' + (first + 1) + ' 题接着考。' : '全部题都答过了，交卷前可以再检查一遍。';
+    return '<div class="card nrest qnode"><span class="ntag">第 ' + (b / 20) + ' 段 · 共 ' + segs + ' 段</span>' + (segs <= 12 ? nDots(b / 20, segs) : '') +
+      '<h2>' + (un ? '前 ' + b + ' 题过了一遍' : '做完 ' + b + ' 题了') + '</h2><div class="nsub">' + line + '</div>' + (small ? '<div class="nsub2">' + small + '</div>' : '') + '</div>' +
+      '<div class="bar one nbar"><button type="button" class="btn main" data-act="next">接着做</button><button type="button" class="btn ghost" data-act="quit">先退出，等会儿再考</button></div>';
   }
   function quizHTML() {
-    const it = T.items[qi], n = T.items.length, answered = ans.filter(a => a !== null).length, last = qi === n - 1;
+    if (qNode !== null) return nodeHTML();
+    const it = T.items[qi], n = T.items.length, answered = answeredN(), last = qi === n - 1;
     const rs = instant ? res[qi] : null, lock = instant && (srv.has(qi) || !!answering || pend.has(qi));
     const sel = pend.has(qi) ? pend.get(qi) : answering && answering.i === qi ? answering.choice : ans[qi];   // 还没确认的选择也标出来
+    const prev = '<button class="btn" data-act="prev"' + (qi === 0 ? ' disabled' : '') + '>上一题</button>';
+    // 12-04（§5.1）：右边的按钮——倒计时（单独一个动作 adv）／全答完：不是末题「上一题｜下一题｜交卷」、末题「上一题｜交卷」／末题「交卷」／答过「下一题」／没答「跳过」。绝不自动交卷
+    let bar;
+    if (adv && advOk()) { const el = Math.max(0, Date.now() - adv.at); bar = '<div class="bar two">' + prev + '<button class="btn main nadv" data-act="adv"><i style="animation-duration:' + adv.ms + 'ms;animation-delay:-' + el + 'ms"></i><span>马上到下一题…</span></button></div>'; }
+    else if (answered === n && !last) bar = '<div class="bar">' + prev + '<button class="btn" data-act="next">下一题</button><button class="btn main" data-act="submit">交卷</button></div>';
+    else if (last) bar = '<div class="bar two">' + prev + '<button class="btn main" data-act="submit">交卷</button></div>';
+    else bar = '<div class="bar two">' + prev + (qDone(qi) ? '<button class="btn main" data-act="next">下一题</button>' : '<button class="btn" data-act="next">跳过</button>') + '</div>';
     return (!instant && (!stored || !canStore) ? '<div class="warnbox"><b>答案没能存到这个浏览器</b>（浏览器不允许保存或空间满了）。请先留在这里答完、交卷；关掉或刷新页面，答过的题会丢。</div>' : '') +
       (syncBad ? '<div class="vd warn" role="status">没能核对另一台设备的答题情况（网络不稳定），先别交卷。<button type="button" class="gbtn" data-act="resync">再试一次</button></div>' : '') +
-      '<div class="card">' + qBody(it, sel, rs, lock) + (instant ? verdictHTML(rs) : '') + '</div>' +   // 11-28 第二批：第几题、已答几题写在专心模式上面那一条（× 旁边）
-      (instant ? '<div class="small muted center qtip">选了就不能改 · 中途点 × 退出，回来接着考</div>' : '') +
-      '<div class="bar two"><button class="btn" data-act="prev"' + (qi === 0 ? ' disabled' : '') + '>上一题</button>' +
-      (!last ? '<button class="btn' + (sel !== null ? ' main' : '') + '" data-act="next">' + (sel !== null ? '下一题' : '跳过，下一题') + '</button>' : '<button class="btn main" data-act="submit">交卷</button>') + '</div>' +
-      '<div class="center"><button class="link" data-act="quit">先退出，等会儿再考</button>' + (answered === n && !last ? ' · <button class="link" data-act="submit">全部答完了，交卷</button>' : '') + '</div>';
+      (qi === 0 && !qDone(0) ? '<div class="qfirst">' + (instant ? '选了不能改' : '交卷前都能改') + ' · 想歇一下点左上角 ×，回来接着考</div>' : '') +   // 提醒只在第 1 题、还没答出结果时
+      '<div class="card">' + qBody(it, sel, rs, lock, instant && !!rs && !rs.ok && it.t !== 'yoho') + (instant ? verdictHTML(it, rs) : '') +
+      (!instant && sel !== null ? '<div class="small muted qchg">选好了。交卷前都可以点「上一题」回来改。</div>' : '') + '</div>' + bar;   // 11-28 第二批：第几题、已答几题写在专心模式上面那一条（× 旁边）
   }
   // 选了就标出来，不自动跳题（点「下一题」才往下走，不会一下跳过两题）
   // 当场判对错时：先问服务器（等回复时选项不能点），回来了才标红绿，不在本地先判。
@@ -1811,14 +2027,21 @@ const Stu = (() => {
   const take = (i, r) => { res[i] = r; srv.add(i); ans[i] = r.mine; pend.delete(i); fetchBad.delete(i); save(); if (r.inbook === true && !errNew.has(T.items[i].id)) errNew.set(T.items[i].id, Date.now()); };
   function pick(j) {
     if (!T || submitting || checking) return;
+    if (qNode !== null) return;                                  // 12-04：节点页上不选题（兜底：节点页不画选项、数字键也截断了）
+    if (Date.now() - advGuard < ADV_GUARD) return;               // 12-04：刚自动跳过来 400 毫秒内的点选不算
     if (!instant && tGone === T.id) { toast('这张卷可能已经在另一个窗口交了，正在核对……'); draftCheck(); return; }   // 第 2 版：核对完以前不让再选
-    if (!instant) { draftPull(); ans[qi] = j; save(); render(); return; }   // 12-01（A4）：存之前先读回浏览器里最新的那份（另一个窗口答的题不会被这次存盖掉）
+    if (!instant) {   // 12-01（A4）：存之前先读回浏览器里最新的那份（另一个窗口答的题不会被这次存盖掉）
+      draftPull(); ans[qi] = j; save();
+      // 12-04（§5.2）：交卷后看对错——选好停半秒自己到下一题（同一题再点＝重新排）；末题、全答完不排
+      if (answeredN() < T.items.length && qi < T.items.length - 1 && tGone !== T.id) advArm(ADV_PICK); else { advStop(); render(); }
+      return;
+    }
     if (srv.has(qi) || answering || pend.has(qi)) return;
     send(qi, j);
   }
   async function send(i, j) {
     const retry = pend.has(i);                  // 这题之前没收到确认：第一次可能已经存上了
-    const my = { req: ++reqNo, tid: T.id, i, choice: j };
+    const my = { req: ++reqNo, tid: T.id, i, choice: j }, stay0 = stay;   // 12-04：stay0＝发出时的这一次停留（回复到的时候还在不在原卷、原题、原停留）
     answering = my; render();
     let r = null, err = null;
     try { r = await rpc('stu_test_answer', { tid: my.tid, i, choice: j }, { obj: true, timeout: WAIT }); } catch (e) { err = e; }
@@ -1826,12 +2049,22 @@ const Stu = (() => {
     if (answering !== my) { if (!err && T && T.id === my.tid && goodRes(r, i)) { take(i, r); if (tab === 'test') render(); } return; }
     answering = null;
     if (!T || T.id !== my.tid) return;
-    if (!err && goodRes(r, i)) { take(i, r); render(); return; }
+    const here = () => !!T && T.id === my.tid && qi === i && stay === stay0;   // 12-04：还在原卷、原题、这一次停留（中途走开又回来的不算）
+    if (!err && goodRes(r, i)) {
+      take(i, r);
+      // 12-04（§5.2）：服务器明确判了「答对」、这时页面看得见：不到 1 秒自己到下一题（答错停住；末题、全答完不跳）
+      if (here() && r.ok === true && qDone(qi) && answeredN() < T.items.length && qi < T.items.length - 1) advArm(ADV_OK); else render();
+      return;
+    }
     if (err && gone(err)) { forget(my.tid); T = null; toast(err.message); await reload(); return; }
     // 第一次发送就被服务器明确拒绝：这次肯定没记下，可以重新选
     if (err && sure(err) && !retry) {
       pend.delete(i);
-      if (/交卷以后再看对错/.test(err.message)) { instant = false; ans[i] = j; save(); toast('这周的设置是交卷以后再看对错'); render(); return; }
+      if (/交卷以后再看对错/.test(err.message)) {
+        instant = false; ans[i] = j; save(); toast('这周的设置是交卷以后再看对错');
+        if (here() && qDone(qi) && answeredN() < T.items.length && qi < T.items.length - 1) advArm(ADV_PICK); else render();   // 12-04：按交卷后看对错的规矩（也先比原卷、原题、原停留）
+        return;
+      }
       toast('没记上：' + err.message); render(); return;
     }
     // 回复丢了、超时、回复不对、待确认题的重试被拒（第一次可能已经存上了）：保留这次选择和离开提醒，拿到服务器返回的 mine 才算确认
@@ -1877,7 +2110,7 @@ const Stu = (() => {
       const v = await ask('有 ' + pend.size + ' 题还没确认是否记下', '网络不稳定，刚才选的答案还没确认记上。请先回去点「再试一次」。如果现在离开，回来接着考时只算已经记下的题，没记上的要重新选。',
         [['stay', '回去再试一次', true], ['leave', '仍要离开']]);
       if (T !== T0) return true;
-      if (v !== 'leave') { qi = first; render(); return false; }
+      if (v !== 'leave') { goQ(first); render(); return false; }   // 12-04：回去再试一次——先清节点页再显示那一题（弹窗确认离开之前节点页留着）
     }
     if (!instant && (!stored || !canStore)) {
       const v = await ask('答案没能存到这个浏览器', '现在离开的话，答过的题只记在这个页面里；关掉或刷新页面就没了。', [['stay', '留在测验', true], ['leave', '仍要离开']]);
@@ -1888,8 +2121,9 @@ const Stu = (() => {
   }
   async function submit() {
     if (!T || submitting || checking) return;
+    advStop();   // 12-04：交卷前先停掉「马上到下一题」
     if (answering) { toast('正在记这一题的答案，等一下再交卷'); return; }
-    if (pend.size) { qi = Math.min(...pend.keys()); render(); toast('有 ' + pend.size + ' 题还没确认是否记下，先点「再试一次」'); return; }
+    if (pend.size) { goQ(Math.min(...pend.keys())); render(); toast('有 ' + pend.size + ' 题还没确认是否记下，先点「再试一次」'); return; }
     if (instant) {
       const T0 = T;
       checking = true; const st = await syncPicks(); checking = false;
@@ -1903,7 +2137,8 @@ const Stu = (() => {
     if (left) {
       const v = await ask('还有 ' + left + ' 题没答', '没答的题算错。', [['go', '去第一道没答的题', true], ['send', '仍然交卷']]);
       if (!T || submitting) return;
-      if (v === 'go') { qi = ans.findIndex(a => a === null); render(); return; }
+      // 12-04（代码复查第 1 轮 3）：确认窗开着的时候另一个窗口可能把空题补上了：回来时再读一次、再找一次；一道空题都没有了就留在这一题（重画出「交卷」），告诉学生
+      if (v === 'go') { draftPull(); const k = ans.findIndex(a => a === null); if (k >= 0) goQ(k); else toast('题都答完了，可以交卷'); render(); return; }
       if (v !== 'send') return;
       draftPull();   // 第 2 版（A4）：确认窗开着的时候另一个窗口可能又答了几题：打包答案前再读回一次
     }
@@ -1924,7 +2159,7 @@ const Stu = (() => {
     if (XT() && x && (x.parts || [x.kind]).includes('week')) XT().baseDone = true;   // 含周测的卷交了：原来的词算考过了（下面马上会重新读取；重读失败时页面也不会再给「只考原来的」）
     optTouch();   // 12-03（决定 1）：交卷成功：范围选项、能考几个都要重读以后才算数（下面的重新读取回来以前，新开卷的按钮写「正在核对……」）
     T = null; submitting = false;
-    const rl = reload('成绩已经交上了，但页面刷新没成功', false, true);   // 12-03（第 3 版）：这次读取有等待上限（一直不回→到时间出「重新读取」）；先发出去再画页面
+    const rl = reload('成绩已经交上了，但页面刷新没成功', false, optWait());   // 12-03（第 3 版）：这次读取有等待上限（一直不回→到时间出「重新读取」）；先发出去再画页面。12-04（§6.2）：只在真有「正在核对」时限时（没有 xt、回顾周不限时）
     render();   // 12-01（A9）：先把页面换成交卷后的样子（测验页的场次列表），再弹成绩窗——弱网时重新读取还没回来就关了成绩窗，后面也不是那张按钮全灰的答题屏
     resultModal(r, tid);
     await rl;
@@ -2368,10 +2603,10 @@ const Stu = (() => {
     if (my !== wlSeq || tab !== 'words' || PR) return;
     if (err) { fail(err); return; }
     if (!r || r.state !== 'ok' || !r.card) { if (r && (r.state === 'exam' || r.state === 'off')) { WL.res = r; render(); } toast((r && r.msg) || '没读到这张卡'); return; }
-    const c = r.card;
+    const c = r.card, pf = uiPref();   // 12-04（§4.6）：全部词表看卡也用新背面、同一份偏好（弹窗里的开合、慢速开关见点击处理最前面）
     quiet();
     const m = modal('<div class="row"><h2>' + esc(c.w) + ' <small class="muted">' + esc(c.lvl) + '</small></h2><button type="button" class="gbtn" data-close>关闭</button></div>' +
-      '<div class="card wcardm">' + cardBack(c, { noEx: true, chip: stChip(c.s) + (num(c.wrong) ? ' <span class="chip warn">错过 ' + num(c.wrong) + ' 次</span>' : '') + (c.off ? ' <span class="chip">已停用</span>' : '') }) + '</div>' +
+      '<div class="card wcardm">' + cardBack(c, { v2: true, relOpen: pf.relOpen, slow: pf.slow, noEx: true, chip: stChip(c.s) + (num(c.wrong) ? ' <span class="chip warn">错过 ' + num(c.wrong) + ' 次</span>' : '') + (c.off ? ' <span class="chip">已停用</span>' : '') }) + '</div>' +
       '<div class="small muted">只是看看，不算学习记录、不算练过。拓展例句在学习页、错词本的卡片上点。</div>');
     m.classList.add('wcm');
   }
@@ -2547,9 +2782,33 @@ const Stu = (() => {
   // 存在这个浏览器里（名字按学生链接算的摘要，不存钥匙）：随身听、快刷自己改过的设置；快刷刷到第几个；会／不会小标。存不进浏览器的只记在页面里
   // 第 41 步（第 3 版）：先按钥匙的摘要；学生页读到学生标识以后由 grpUse 换成按学生归组（改了专属文字也不丢）
   let K_LS = 'vocab_lsset_' + PMK.slice(12), K_QF = 'vocab_qfset_' + PMK.slice(12), K_POS = 'vocab_qfpos_' + PMK.slice(12), K_MK = 'vocab_qfmk_' + PMK.slice(12);
+  // 12-04（第二批节奏 §1）：K_UI＝卡片的两个偏好 {rel 同汉字的词开着, slow 例句慢速}；K_DAY＝这台设备今天第一次学的新词 {d 日子, w 周, ids 词号（按学的先后）, goal 今天出过目标页没有}。
+  //   也由 grpUse 换成按学生归组
+  let K_UI = 'vocab_cardui_' + PMK.slice(12), K_DAY = 'vocab_today_' + PMK.slice(12);
   const MEM = {};
   const jget = k => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch (e) {} return MEM[k] || null; };
   const jput = (k, v) => { MEM[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  // 12-04（§1.1）：这两个新键只用 sget／sput（jget／jput 是公用的，别的功能照旧）：写盘失败时页面里留一份（SM），在那以后先读页面里这份（不读回磁盘上的旧值）；
+  //   之后哪一次写成功了就删掉页面里这份。隐私模式（一直写不进）：一直用页面里的，关页就没了，不提示
+  const SM = {};
+  const sput = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); delete SM[k]; } catch (e) { SM[k] = v; } };
+  const sget = k => { if (k in SM) return SM[k]; try { const v = JSON.parse(localStorage.getItem(k) || 'null'); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch (e) {} return null; };
+  // 卡片偏好（每次现读：另一个标签页刚改的也算）
+  const uiPref = () => { const v = sget(K_UI) || {}; return { relOpen: v.rel === true, slow: v.slow === true }; };
+  // 今天的记录（§1.2）：每次现读；日子、周都对得上才用（日子按服务器的今天 D.week.today，老师同一天调了周次时旧周的不带进新周）
+  const dayRec = () => { const v = sget(K_DAY); return v && v.d === D.week.today && v.w === D.week.id && Array.isArray(v.ids) ? v : { d: D.week.today, w: D.week.id, ids: [], goal: false }; };
+  // 12-04（代码复查第 1 轮 5）：要写当天记录时用它取。以前存满过（这一页手上是内存里那份）：先把浏览器里那份（同一个学生的键、同一天、同一周——
+  //   存满那段时间另一个标签页写进去的）并进来：词号按先后去重（内存那份在前、浏览器里多出来的接在后面），goal 两份有一份是真就是真。
+  //   写成功以后就只用浏览器里那份（sput 清掉内存那份）；不另外排队（两个标签页正好同时写的情况很少，只影响这台设备上停一下的节奏）
+  const dayFresh = () => {
+    const r = dayRec();
+    if (!(K_DAY in SM)) return r;
+    let v = null; try { v = JSON.parse(localStorage.getItem(K_DAY) || 'null'); } catch (e) {}
+    if (!v || v.d !== r.d || v.w !== r.w || !Array.isArray(v.ids)) return r;
+    return { d: r.d, w: r.w, ids: [...new Set(r.ids.concat(v.ids))], goal: !!(r.goal || v.goal) };
+  };
+  const dayX = () => dayRec().ids.length;
+  const dayY = tc => Math.max(0, dayX() + tc.goal - tc.gdone);   // 今天的量：今天学了的＋今天还差的（不用夹过 0 的 left）
   // 设置＝老师设的默认（三层设置，学生页读取时给）＋学生在这个浏览器里自己改过的项（只存改过的；老师以后改默认，没改过的项跟着变）
   const LSDEF = { rep: 1, gap: 1.5, ex: true, order: 'seq', slow: false, hideM: false };
   const LSOK = { rep: v => Number.isInteger(v) && v >= 1 && v <= 5, gap: v => typeof v === 'number' && v >= 0 && v <= 10, ex: v => typeof v === 'boolean', order: v => v === 'seq' || v === 'rand', slow: v => typeof v === 'boolean', hideM: v => typeof v === 'boolean' };
@@ -2977,10 +3236,10 @@ const Stu = (() => {
     if (!D.errbook.length) return '<div class="box"><h2>错词本是空的</h2><div class="muted">测验答错的词会放到这里。</div></div>';
     esPrune();   // 复查第 2 轮：错词本换了（另一台设备记了错词、老师停用了词）也先取消已经不存在的筛选项
     let h = has37() ? esFilter() : '';
-    const list = D.errbook.filter(esPass);
+    const list = D.errbook.filter(esPass), pf = uiPref();   // 12-04（§4.6）：错词本也用新背面、同一份偏好
     h += errTop(list);
     // 每张卡记下词号（data-eid）：「错在哪」晚到时用来核对看得到的卡是不是正好筛出来的这些（见 esPaint）
-    return h + list.map(c => '<div class="card' + (errCompact ? ' err-compact' : '') + '" data-eid="' + esc(c.id) + '">' + cardBack(c, { noEx: !!c.off, chip: (c.lvl ? '<span class="chip" data-lv="' + esc(c.lvl) + '">' + esc(c.lvl) + '</span> ' : '') + '<span class="chip warn">错过 ' + num(c.wrong) + ' 次</span>' + (c.st === 'correct' ? ' <span class="chip ok">后来答对了</span>' : '') + (c.pok ? ' <span class="chip ok">练习答对过</span>' : '') + (c.off ? ' <span class="chip">已停用</span>' : '') }).replace('</div>', '</div>' + esLine(c)) + '</div>').join('');   // 错在哪：放在词的下面一行
+    return h + list.map(c => '<div class="card' + (errCompact ? ' err-compact' : '') + '" data-eid="' + esc(c.id) + '">' + cardBack(c, { v2: true, relOpen: pf.relOpen, slow: pf.slow, noEx: !!c.off, chip: (c.lvl ? '<span class="chip" data-lv="' + esc(c.lvl) + '">' + esc(c.lvl) + '</span> ' : '') + '<span class="chip warn">错过 ' + num(c.wrong) + ' 次</span>' + (c.st === 'correct' ? ' <span class="chip ok">后来答对了</span>' : '') + (c.pok ? ' <span class="chip ok">练习答对过</span>' : '') + (c.off ? ' <span class="chip">已停用</span>' : '') }).replace('</div>', '</div>' + esLine(c)) + '</div>').join('');   // 错在哪：放在词的下面一行
   }
 
   // ── 拼图地图 ──
@@ -3193,7 +3452,21 @@ const Stu = (() => {
   }
 
   document.addEventListener('click', async e => {
-    if (!D || $('app').dataset.role === 'adm' || e.target.closest('.modal')) return;
+    if (!D || $('app').dataset.role === 'adm') return;
+    // 12-04（§4.3、§4.4）：卡片背面的两个偏好——放在「弹窗里的不管」之前（全部词表的看卡弹窗里也能用）
+    //   同汉字的词：就在这一次点击里算出点了以后要变成的状态（浏览器这时还没开合）存下（保留 slow），不拦，浏览器照常原生开合；键盘激活 summary 也走这里
+    const rs0 = e.target.closest && e.target.closest('details.relbox > summary');
+    if (rs0) { sput(K_UI, Object.assign({}, sget(K_UI) || {}, { rel: !rs0.parentElement.open })); return; }
+    //   慢速开关：只改 slow（保留 rel）；不重画，页面上（含弹窗）所有例句喇叭、连播按钮一起改速度，从下一次播放起生效（正在播的不重启）
+    const xs0 = e.target.closest && e.target.closest('[data-exslow]');
+    if (xs0) {
+      const cur = sget(K_UI) || {}, on = !(cur.slow === true);
+      sput(K_UI, Object.assign({}, cur, { slow: on }));
+      document.querySelectorAll('.exslow').forEach(b => b.setAttribute('aria-pressed', String(on)));
+      document.querySelectorAll('.exg2 [data-audio], .exg2 [data-seq]').forEach(b => { if (on) b.dataset.spd = String(SLOW); else delete b.dataset.spd; });
+      return;
+    }
+    if (e.target.closest('.modal')) return;
     const t = e.target;
     // 拓展例句：只显示，不评分、不打卡、不翻卡。上面两个按钮＝看这一类（已经有了就直接切过去）；句子下面的「换一句」＝再要一句
     const xk = t.closest('[data-exk]'); if (xk) { if (!xk.disabled) exGen(xk.dataset.wid, xk.dataset.exk, KEY, !!xk.closest('.xs')); return; }
@@ -3208,7 +3481,7 @@ const Stu = (() => {
       dropRound();
       if (tab === 'words') wlDrop();                // 离开词表页：还没回来的读取作废（回来再读）
       if (tab === 'listen' || tab === 'flash') lqLeave();   // 第 38 步：离开随身听、快刷：停播、记下快刷刷到哪里
-      tab = tb.dataset.tab; listView = false; cardView = false; window.scrollTo({ top: 0 });   // 11-28 第二批：点任何页签（含「今天」）都回到今天页，学习状态照旧留在内存里
+      tab = tb.dataset.tab; listView = false; cardView = false; nStop = null; window.scrollTo({ top: 0 });   // 11-28 第二批：点任何页签（含「今天」）都回到今天页，学习状态照旧留在内存里；12-04：停顿页不留
       if (tab === 'err') esGone = [];   // 复查第 2 轮：「筛选已更新」只说这一次进来以后取消掉的
       const optGo = tab === 'test' && !T && optWait();
       if (optGo) optSync();   // 12-03（第 3 版）：先把核对发出去再画页面（画的时候已经「在路上」，灰按钮旁边不出「重新读取」）
@@ -3341,7 +3614,7 @@ const Stu = (() => {
     // 11-28 第二批：开始小练先作废还没回来的取卡；同一组小练正在出题（慢网连点两下）时第二下直接不理（不能先清掉出题的防重，不然会发两次出题请求）
     if (act === 'pgroup') { if (prStarting) return; const ids = groupIds(); dropRound(); pStart({ ids }, '只练不太确定/不会的词', 'study'); return; }
     if (act === 'pagain') { if (PR) pStart({ pid: PR.id }, '再练一遍错的', PR.back); return; }
-    if (act === 'pexit') { const wasDrill = !!(PR && PR.kind === 'drill'); prStop(); cardView = false; if (tab === 'test' && !T && optWait() && !optFlying()) optSync();   /* 12-03（第 3 版）：从练习退回测验页，按钮还灰着「正在核对……」：再核对一次（练习期间核对失败只弹过提示） */ render(); window.scrollTo({ top: 0 }); if (wasDrill) dLoad(); return; }   // 11-28 第二批：练习结束回来源页（学习页签回今天页）
+    if (act === 'pexit') { prExit(); return; }   // 11-28 第二批：练习结束回来源页（学习页签回今天页）；12-04（§6.3）：和 ×、Esc 共用 prExit
     // ── 11-28 第二批：今天页、专心模式 ──
     if (act === 'fx') { fxDo(); return; }   // ×：回今天页／退出测验（和「先退出，等会儿再考」一样）／结束这组练习
     if (act === 'task') { taskSheet(); return; }
@@ -3353,9 +3626,14 @@ const Stu = (() => {
       if (k === 'round') { b.scrollIntoView({ block: 'center' }); try { b.focus({ preventScroll: true }); } catch (er) {} return; }   // 回顾周：只把焦点移到「复习本轮」那一步的按钮，不取卡
       b.click(); return;   // 要复习、还没练过＝点那一步的第一个按钮
     }
-    if (act === 'show') { leaveNow(); if (cardOK()) { cardView = true; render(); window.scrollTo({ top: 0 }); } return; }   // 接着…、这一轮的小结：学习状态不动，只切到卡片
+    // 12-04（E1）：后台换了周、手上这一队还是上一周排的（本周词单的两种学法）：先回到本周词单、照这一周重排（不把新一周排成「再过一遍」）
+    const wkFix = () => { if ((mode === 'new' || mode === 'all') && qWk !== D.week.id) { mode = 'new'; resetQueue(); } };
+    if (act === 'show') { leaveNow(); wkFix(); if (cardOK()) { cardView = true; render(); window.scrollTo({ top: 0 }); } return; }   // 接着…、这一轮的小结：学习状态不动，只切到卡片
+    // 12-04（§2.2）：停顿页、目标页的两个按钮。接着＝清掉停顿、出当时的队首；今天先到这里＝和 × 回今天页一样（正在保存就提示）
+    if (act === 'ngo') { nStop = null; render(); window.scrollTo({ top: 0 }); return; }
+    if (act === 'tdone') { cardLeave(); return; }
     if (act === 'go') {   // 练本周词单「开始／练要再练的／接着往后练」：不是本周词单就照「继续学本周的词」换回来（队列空了、可还有要练的词也重排一次）
-      leaveNow();
+      leaveNow(); wkFix();
       if (mode !== 'new' || (!queue.length && todo().length)) { mode = 'new'; resetQueue(); }
       listView = false;
       if (queue.length && cardOK()) { cardView = true; render(); window.scrollTo({ top: 0 }); } else { render(); toast('本周的词都练过了'); }
@@ -3387,14 +3665,16 @@ const Stu = (() => {
     else if (act === 'remark') { flushMarks(); flushRound(); }
     else if (act === 'reload') { busy(a, true); reload(null, false, optWait()); }   // 12-03（第 3 版）：按钮灰着「正在核对……」时点的重新读取也有等待上限
     else if (act === 'tstart') tstart(a);
-    else if (act === 'prev') { if (!T || submitting) return; qi = Math.max(0, qi - 1); render(); }
-    else if (act === 'next') { if (!T || submitting) return; qi = Math.min(T.items.length - 1, qi + 1); render(); }
-    else if (act === 'quit') quitQuiz();
-    else if (act === 'submit') submit();
+    else if (act === 'prev') { if (!T || submitting) return; goQ(Math.max(0, qi - 1)); render(); }
+    else if (act === 'next') qFwd('btn');   // 12-04：下一题、跳过、全答完的「下一题」、节点页「接着做」都走一个入口
+    else if (act === 'adv') qFwd('adv');    // 12-04：「马上到下一题…」（倒计时失效了只恢复按钮、不前进）
+    else if (act === 'quit') { if (Date.now() - advGuard < ADV_GUARD) return; quitQuiz(); }   // 12-04：只剩节点页上有；自动跳进节点页那一刻顺手多点的一下不算
+    else if (act === 'submit') { if (Date.now() - advGuard < ADV_GUARD) return; submit(); }
   });
   // 先退出测验（「先退出，等会儿再考」和专心模式的 × 共用）：存不进浏览器、有没确认的题会先问（leaveQuiz）；留下就留在答题，离开就回测验页的场次列表
   async function quitQuiz() {
     if (submitting || checking) return;
+    if (adv) { advStop(); if (T && tab === 'test' && !PR) render(); }   // 12-04：倒计时里点 ×、按 Esc：先停掉，不会在问话的时候跳题
     const was = stored && canStore, inst = instant, unsure = pend.size > 0;
     if (await leaveQuiz()) { if (tab === 'test' && !T && !PR && optWait() && !optFlying()) optSync();   /* 12-03（第 3 版）：从答题退回测验页（开卷时置过「选项可能过期」）：核对一次 */ render(); if (inst) toast(unsure ? '已经记下的题都在；没确认的题，回来接着考时再看一下' : '答过的题都记下了，回来点「接着考」'); else if (was) toast('答过的题记在这个浏览器里了，用同一个浏览器回来点「接着考」'); }
   }
@@ -3403,10 +3683,14 @@ const Stu = (() => {
   //   正式测验：和「先退出，等会儿再考」一样；练习、刷题：这一组结束（和「结束练习」「返回刷题设置」一样）
   async function fxDo() {
     const k = focusKind();
-    if (k === 'card') { if (saving) { toast('正在保存，等一下'); return; } leaveNow(); cardView = false; render(); window.scrollTo({ top: 0 }); return; }
+    if (k === 'card') { cardLeave(); return; }
     if (k === 'quiz') { await quitQuiz(); return; }
-    if (k === 'prac') { const wasDrill = PR.kind === 'drill'; prStop(); cardView = false; render(); window.scrollTo({ top: 0 }); if (wasDrill) dLoad(); }
+    if (k === 'prac') prExit();   // 12-04（§6.3）：和「结束练习」「返回」共用一段（测验页灰着又没核对在路上时也再核对）
   }
+  // 卡片回今天页（×、Esc、停顿页／目标页／本周学完的「今天先到这里」）：评分正在保存就提示、不离开；学习状态原样留在内存里，停顿页不留
+  function cardLeave() { if (saving) { toast('正在保存，等一下'); return; } leaveNow(); cardView = false; nStop = null; render(); window.scrollTo({ top: 0 }); }
+  // 12-04（§6.3）：练习的两条退出路（「结束练习／返回」pexit、× 和 Esc）共用：从练习退回测验页，按钮还灰着「正在核对……」又没有核对在路上：再核对一次
+  function prExit() { const wasDrill = !!(PR && PR.kind === 'drill'); prStop(); cardView = false; if (tab === 'test' && !T && optWait() && !optFlying()) optSync(); render(); window.scrollTo({ top: 0 }); if (wasDrill) dLoad(); }
   // 刷题页「自己填」题数：只更新按钮和那一行（不重画整页，输入框不跳）
   // 词表搜索：打字停一下（300 毫秒）再读第一页；只换下面的列表，搜索框不动
   document.addEventListener('input', e => {
@@ -3446,12 +3730,21 @@ const Stu = (() => {
       if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (LQ.kind === 'flash') qfFlip(); else if (LQ.playing) lsPause(); else lsPlay(); return; }
     }
     // 11-28 第二批：翻面、评分只在卡片显示着时（今天页上按 1／2／3、空格、回车不会评分、翻面）；测验的选项、换题只在答题画面
+    // 12-04（§5.5）：节点页开着：普通答题的键盘分派整个截断（数字键在任何焦点下都不选题）。右方向键＝接着做；左方向键＝回到第 b 题；
+    //   空格／回车：焦点在按钮上时让浏览器原生激活那个按钮，不在按钮上时＝接着做。往前的都受 400 毫秒保护（见 qFwd）
+    if (fk === 'quiz' && qNode !== null) {
+      if (e.key === 'ArrowRight') { e.preventDefault(); qFwd('node'); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); goQ(qi); render(); }
+      else if ((e.key === ' ' || e.key === 'Enter') && !(e.target && e.target.closest && e.target.closest('button'))) { e.preventDefault(); qFwd('node'); }
+      return;
+    }
     if (fk === 'card' && (e.key === ' ' || e.key === 'Enter') && !e.target.closest('button') && goalStop()) { e.preventDefault(); goalGo(); }   // 第 39 步：停在「今天的目标完成了」：空格、回车＝接着往后复习（不翻面）
+    else if (fk === 'card' && (e.key === ' ' || e.key === 'Enter') && !e.target.closest('button') && nStop) { e.preventDefault(); nStop = null; render(); window.scrollTo({ top: 0 }); }   // 12-04：停顿页、目标页：空格、回车＝接着（不翻面）
     else if (fk === 'card' && !flipped && !listView && (e.key === ' ' || e.key === 'Enter') && queue.length && !e.target.closest('button')) { e.preventDefault(); flip(); }
     else if (fk === 'card' && flipped && ['1', '2', '3'].includes(e.key)) rate({ 1: 'no', 2: 'mid', 3: 'ok' }[e.key]);
     else if (fk === 'quiz' && ['1', '2', '3', '4'].includes(e.key) && T.items[qi].o[+e.key - 1] !== undefined) pick(+e.key - 1);
-    else if (fk === 'quiz' && !submitting && e.key === 'ArrowRight' && qi < T.items.length - 1) { qi++; render(); }
-    else if (fk === 'quiz' && !submitting && e.key === 'ArrowLeft' && qi > 0) { qi--; render(); }
+    else if (fk === 'quiz' && !submitting && e.key === 'ArrowRight' && (adv || qi < T.items.length - 1)) qFwd(adv ? 'adv' : 'key');   // 12-04：看有没有倒计时（不看它还有没有效）
+    else if (fk === 'quiz' && !submitting && e.key === 'ArrowLeft' && qi > 0) { goQ(qi - 1); render(); }
   });
   window.addEventListener('beforeunload', e => { if (unsaved.size || (T && !instant && (!stored || !canStore)) || (T && instant && (answering || pend.size))) { e.preventDefault(); e.returnValue = ''; } });
   return { start };
